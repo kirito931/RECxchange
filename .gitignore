@@ -1,25 +1,31 @@
-# Python Virtual Environment
+# Dependencies
+node_modules/
 .venv/
-venv/
-ENV/
-env/
-
-# Python cache & compiled files
 __pycache__/
-*.py[cod]
-*$py.class
-*.so
-
-# Testing & linters
 .pytest_cache/
-.coverage
-htmlcov/
 
-# IDE & OS
-.vscode/
-.idea/
+# Build outputs
+dist/
+build/
+frontend/dist/
+backend/dist/
+
+# Environment variables
+.env
+.env.local
+backend/.env
+frontend/.env
+frontend/.env.local
+
+# Local runtime data & logs
+backend/data/store.json
+backend/data/sim-keys/
+*.log
+
+# Tài liệu PDF nội bộ (không đẩy lên GitHub)
+*.pdf
+
+# OS / IDE
 .DS_Store
 Thumbs.db
-
-# Streamlit secrets (if any)
-.streamlit/secrets.toml
+.vscode/

@@ -1,0 +1,24 @@
+{
+  "name": "recxchange-platform",
+  "version": "2.0.0",
+  "private": true,
+  "description": "RECxchange — Nền tảng đo lường, đối chiếu và lập hồ sơ điện sạch cho nhà máy xuất khẩu (100 kWp – 1 MWp)",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c green,yellow \"npm --workspace backend run dev\" \"npm --workspace frontend run dev\"",
+    "dev:backend": "npm --workspace backend run dev",
+    "dev:frontend": "npm --workspace frontend run dev",
+    "build": "npm --workspace backend run build && npm --workspace frontend run build",
+    "test": "npm --workspace backend run test",
+    "sim:normal": "node scripts/esp32-simulator.mjs --mode normal",
+    "sim:demo": "node scripts/esp32-simulator.mjs --mode demo-bulb",
+    "sim:backfill": "node scripts/esp32-simulator.mjs --mode backfill",
+    "sim:attack": "node scripts/esp32-simulator.mjs --mode attack"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

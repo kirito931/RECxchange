@@ -1,0 +1,94 @@
+import type { HourlyRecord, UserRole } from '../types/recx';
+
+export function formatNum(n: number | null | undefined, maxDecimals = 1): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return '—';
+  return n.toLocaleString('vi-VN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDecimals,
+  });
+}
+
+export function formatHourLabel(iso: string): string {
+  const m = iso.match(/T(\d{2}):/);
+  if (m) return `${Number(m[1])}h`;
+  const d = new Date(iso);
+  return `${d.getHours()}h`;
+}
+
+export function formatHourRange(startIso: string, endIso: string): string {
+  const s = startIso.match(/T(\d{2}:\d{2})/)?.[1] || startIso;
+  const e = endIso.match(/T(\d{2}:\d{2})/)?.[1] || endIso;
+  return `${s} – ${e}`;
+}
+
+export function formatTimeShort(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return iso;
+  }
+}
+
+export function statusMeta(status: HourlyRecord['trang_thai']): {
+  label: string;
+  badgeClass: string;
+} {
+  switch (status) {
+    case 'dat':
+      return {
+        label: 'Đạt chuẩn 3 nguồn',
+        badgeClass: 'bg-[#E9F3DC] text-[#2A581B] border-[#B8D496]',
+      };
+    case 'da_giai_trinh':
+      return {
+        label: 'Đã giải trình',
+        badgeClass: 'bg-[#E3F1E8] text-[#1E5631] border-[#9EC8AE]',
+      };
+    case 'co_lech_nguon':
+      return {
+        label: 'Bị gắn cờ · Lệch nguồn',
+        badgeClass: 'bg-[#FEF6E4] text-[#9E6005] border-[#E8B85B]',
+      };
+    case 'thieu_du_lieu':
+      return {
+        label: 'Thiếu dữ liệu',
+        badgeClass: 'bg-[#F4F5F0] text-[#556250] border-[#C5CEBC]',
+      };
+    case 'bat_thuong_vat_ly':
+      return {
+        label: 'Bất thường vật lý',
+        badgeClass: 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]',
+      };
+  }
+}
+
+export const ROLE_META: Record<
+  UserRole,
+  { label: string; short: string; desc: string; canEdit: boolean }
+> = {
+  nha_may: {
+    label: 'Nhà máy mẫu A',
+    short: 'Nhà máy',
+    desc: 'Xem dữ liệu, nhập CSV công tơ, giải trình giờ lệch & xuất hồ sơ',
+    canEdit: true,
+  },
+  don_vi_dang_ky: {
+    label: 'Đơn vị đăng ký I-REC',
+    short: 'Đơn vị ĐK',
+    desc: 'Xem hồ sơ I-REC chuẩn hóa, kiểm tra chuỗi băm & tạo link kiểm toán',
+    canEdit: false,
+  },
+  kiem_toan_vien: {
+    label: 'Kiểm toán viên / Nhãn hàng',
+    short: 'Chỉ đọc',
+    desc: 'Quyền chỉ đọc (Read-only), kiểm toán chuỗi SHA-256 & tải báo cáo',
+    canEdit: false,
+  },
+  quan_tri: {
+    label: 'Quản trị hệ thống',
+    short: 'Quản trị',
+    desc: 'Toàn quyền cấu hình ngưỡng 5%, chế độ Demo & bài thử 20–10–10',
+    canEdit: true,
+  },
+};

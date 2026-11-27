@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Lexend", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-gf-canvas: #F9FAF4;
+  --color-gf-surface: #FFFFFF;
+  --color-gf-tint: #EEF4E4;
+  --color-gf-tint-strong: #E1ECD0;
+  --color-gf-border: #CFDABC;
+  --color-gf-forest: #2A581B;
+  --color-gf-forest-dark: #1F4413;
+  --color-gf-leaf: #68A82E;
+  --color-gf-amber: #E59A1A;
+  --color-gf-amber-dark: #C8820E;
+  --color-gf-amber-tint: #FEF6E4;
+  --color-gf-red: #C8372D;
+  --color-gf-red-tint: #FDF0EF;
+  --color-gf-ink: #1D251A;
+  --color-gf-muted: #556250;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: "Lexend", system-ui, -apple-system, sans-serif;
+    background-color: #F9FAF4;
+    color: #1D251A;
+    font-feature-settings: "tnum" 0;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Sharp industrial scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #F1F5EA;
+}
+::-webkit-scrollbar-thumb {
+  background: #B9C8A5;
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #8EA373;
+}
+
+/* Print stylesheet for clean PDF Dossier export */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

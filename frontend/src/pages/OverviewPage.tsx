@@ -1,0 +1,338 @@
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Cpu,
+  FileCheck2,
+  Flag,
+  ShieldX,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  LabelList,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { formatHourLabel, formatNum, formatTimeShort } from '../lib/format';
+import type { DashboardPayload, NavTab } from '../types/recx';
+
+interface OverviewPageProps {
+  dashboard: DashboardPayload;
+  onNavigate: (tab: NavTab) => void;
+}
+
+export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
+  const { kpis, effective_hourly, raw_telemetry_logs, hash_anchors, devices, site } = dashboard;
+
+  const chartData = effective_hourly.map((r) => ({
+    hour: formatHourLabel(r.bat_dau),
+    tong_phat_kwh: r.tong_phat_kwh ?? 0,
+    tu_dung_kwh: r.tu_dung_kwh ?? 0,
+    ban_luoi_kwh: r.ban_luoi_kwh ?? 0,
+    giam_sat_kwh: r.giam_sat_ban_luoi_kwh ?? 0,
+    flagged: r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh',
+    trang_thai: r.trang_thai,
+    lech_pct: r.lech_nguon_pct,
+  }));
+
+  const flaggedHours = effective_hourly.filter(
+    (r) => r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh'
+  );
+  const flaggedLabelList = flaggedHours.map((r) => formatHourLabel(r.bat_dau)).join(' và ');
+  const latestRejected = raw_telemetry_logs.find((l) => l.verification_status === 'rejected');
+  const mainDevice = devices[0];
+  const latestAnchor = hash_anchors[0];
+
+  return (
+    <div className="space-y-5">
+      {/* Hàng 4 thẻ KPI sắc nét theo đúng bố cục ảnh mẫu */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#2A581B] rounded-[4px] p-4">
+          <div className="text-[12px] font-medium text-[#556250]">Sản lượng trong ngày</div>
+          <div className="mt-1.5 text-[28px] font-bold tracking-tight text-[#1D251A] tabular-nums leading-none">
+            {formatNum(kpis.san_luong_trong_ngay_kwh, 0)}{' '}
+            <span className="text-[16px] font-semibold text-[#556250]">kWh</span>
+          </div>
+          <div className="mt-2 text-[11.5px] text-[#2A581B] font-medium tabular-nums">
+            Tự dùng đủ điều kiện: {formatNum(kpis.tu_dung_hop_le_kwh, 1)} kWh
+          </div>
+        </div>
+
+        <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#68A82E] rounded-[4px] p-4">
+          <div className="text-[12px] font-medium text-[#556250]">Giờ khớp đủ 3 nguồn</div>
+          <div className="mt-1.5 text-[28px] font-bold tracking-tight text-[#2A581B] tabular-nums leading-none">
+            {kpis.gio_khop_du_3_nguon}{' '}
+            <span className="text-[18px] text-[#7D8C75] font-semibold">
+              / {kpis.tong_gio_co_nang}
+            </span>
+          </div>
+          <div className="mt-2 text-[11.5px] text-[#556250]">
+            Inverter · Công tơ EVN · Bộ giám sát IoT
+          </div>
+        </div>
+
+        <button
+          onClick={() => onNavigate('reconciliation')}
+          className="text-left bg-white hover:bg-[#FEFBF3] border border-[#CFDABC] border-t-[3px] border-t-[#E59A1A] rounded-[4px] p-4 cursor-pointer transition-colors"
+        >
+          <div className="text-[12px] font-medium text-[#556250]">Giờ bị gắn cờ</div>
+          <div className="mt-1.5 text-[28px] font-bold tracking-tight text-[#C8820E] tabular-nums leading-none">
+            {kpis.gio_bi_gan_co}
+          </div>
+          <div className="mt-2 text-[11.5px] text-[#9E6005] flex items-center justify-between">
+            <span>Không tự động vào hồ sơ</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </div>
+        </button>
+
+        <button
+          onClick={() => onNavigate('tamper')}
+          className="text-left bg-white hover:bg-[#FDF8F8] border border-[#CFDABC] border-t-[3px] border-t-[#C8372D] rounded-[4px] p-4 cursor-pointer transition-colors"
+        >
+          <div className="text-[12px] font-medium text-[#556250]">Bản ghi bị từ chối</div>
+          <div className="mt-1.5 text-[28px] font-bold tracking-tight text-[#C8372D] tabular-nums leading-none">
+            {kpis.ban_ghi_bi_tu_choi}
+          </div>
+          <div className="mt-2 text-[11.5px] text-[#A8271E] flex items-center justify-between">
+            <span>Sai chữ ký ECDSA / Replay</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </div>
+        </button>
+      </div>
+
+      {/* Khu vực chính 2 cột: Biểu đồ sản lượng theo giờ (trái) + Cảnh báo & nhật ký (phải) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        {/* Cột trái (8/12): Biểu đồ cột sản lượng theo giờ */}
+        <section className="xl:col-span-8 bg-white border border-[#CFDABC] rounded-[4px] p-5 flex flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#E5ECD9]">
+            <div>
+              <h2 className="text-[15px] font-bold text-[#1D251A]">
+                Sản lượng điện mặt trời theo giờ (kWh)
+              </h2>
+              <p className="text-[12px] text-[#556250]">
+                Đối chiếu tự động từng giờ theo chuẩn EnergyTag · Ngưỡng lệch cho phép ≤ {site.nguong_lech_pct}%
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigate('hourly')}
+              className="text-[12px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              Xem bảng chi tiết & Demo bật đèn
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="h-[340px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} margin={{ top: 24, right: 12, left: -8, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E6EDD9" />
+                <XAxis
+                  dataKey="hour"
+                  tick={{ fill: '#556250', fontSize: 12, fontFamily: 'Lexend' }}
+                  axisLine={{ stroke: '#CFDABC' }}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fill: '#556250', fontSize: 11.5, fontFamily: 'Lexend' }}
+                  axisLine={false}
+                  tickLine={false}
+                  unit=" kWh"
+                  width={68}
+                />
+                <Tooltip
+                  cursor={{ fill: '#EEF4E4' }}
+                  content={({ active, payload }) => {
+                    if (!active || !payload || !payload.length) return null;
+                    const d = payload[0].payload;
+                    return (
+                      <div className="bg-[#1D251A] text-white px-3 py-2.5 rounded-[4px] border border-[#3B6E22] text-[12px] space-y-1">
+                        <div className="font-bold text-[#F2A922] border-b border-white/15 pb-1">
+                          Khung giờ {d.hour}
+                        </div>
+                        <div className="flex justify-between gap-4 tabular-nums">
+                          <span className="text-[#C8D9BA]">Tổng phát (Inverter):</span>
+                          <span className="font-semibold">{formatNum(d.tong_phat_kwh, 1)} kWh</span>
+                        </div>
+                        <div className="flex justify-between gap-4 tabular-nums">
+                          <span className="text-[#C8D9BA]">Tự dùng hợp lệ:</span>
+                          <span className="font-semibold text-[#9CE25B]">
+                            {formatNum(d.tu_dung_kwh, 1)} kWh
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-4 tabular-nums">
+                          <span className="text-[#C8D9BA]">Bán lưới EVN / IoT:</span>
+                          <span>
+                            {formatNum(d.ban_luoi_kwh, 1)} / {formatNum(d.giam_sat_kwh, 1)} kWh
+                          </span>
+                        </div>
+                        {d.flagged && (
+                          <div className="pt-1 text-[#F6BE58] font-semibold">
+                            ⚑ Bị gắn cờ: lệch nguồn {formatNum(d.lech_pct, 1)}% (&gt;{site.nguong_lech_pct}%)
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }}
+                />
+                <Bar dataKey="tong_phat_kwh" radius={[2, 2, 0, 0]} maxBarSize={38}>
+                  {chartData.map((entry, idx) => (
+                    <Cell
+                      key={`bar-${idx}`}
+                      fill={entry.flagged ? '#E59A1A' : '#68A82E'}
+                    />
+                  ))}
+                  <LabelList
+                    dataKey="flagged"
+                    position="top"
+                    content={(props) => {
+                      const x = Number(props.x ?? 0);
+                      const y = Number(props.y ?? 0);
+                      const width = Number(props.width ?? 0);
+                      if (!props.value) return null;
+                      return (
+                        <text
+                          x={x + width / 2}
+                          y={y - 6}
+                          textAnchor="middle"
+                          fill="#C8372D"
+                          fontSize={13}
+                          fontWeight={700}
+                        >
+                          ⚑
+                        </text>
+                      );
+                    }}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Chú giải sắc nét bên dưới biểu đồ */}
+          <div className="mt-3 pt-3 border-t border-[#E5ECD9] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#556250]">
+            <div className="flex items-center gap-5">
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 bg-[#68A82E] rounded-[2px] inline-block" />
+                Khớp đủ nguồn kiểm tra
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 bg-[#E59A1A] rounded-[2px] inline-block" />
+                Bị gắn cờ: lệch giữa các nguồn (&gt;{site.nguong_lech_pct}%)
+              </span>
+            </div>
+            <span className="font-mono text-[11px] text-[#2A581B]">
+              Tự dùng = Tổng phát − Bán lưới (chống tính hai lần)
+            </span>
+          </div>
+        </section>
+
+        {/* Cột phải (4/12): Cảnh báo & nhật ký */}
+        <section className="xl:col-span-4 bg-white border border-[#CFDABC] rounded-[4px] p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="pb-2.5 border-b border-[#E5ECD9] flex items-center justify-between">
+              <h2 className="text-[15px] font-bold text-[#1D251A]">Cảnh báo & nhật ký</h2>
+              <span className="text-[11px] font-mono text-[#556250] uppercase">Realtime</span>
+            </div>
+
+            {/* Thẻ đỏ: Bản ghi giả bị từ chối */}
+            <div className="bg-[#FDF0EF] border border-[#E7B5B1] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-3.5">
+              <div className="flex items-center gap-2 text-[13px] font-bold text-[#A8271E]">
+                <ShieldX className="w-4 h-4 shrink-0" />
+                Bản ghi giả bị từ chối ({kpis.ban_ghi_bi_tu_choi})
+              </div>
+              <p className="mt-1 text-[12px] text-[#59231F] leading-relaxed">
+                <span className="font-mono font-semibold">
+                  {latestRejected ? '14:02' : '—'}
+                </span>{' '}
+                ·{' '}
+                {latestRejected?.reject_reason ||
+                  'Chữ ký thiết bị không khớp, bản ghi không được ghi vào kho.'}
+              </p>
+              <button
+                onClick={() => onNavigate('tamper')}
+                className="mt-2 text-[11.5px] font-semibold text-[#A8271E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                Mở nhật ký chống sửa
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+
+            {/* Thẻ vàng: Giờ bị gắn cờ lệch > 5% */}
+            <div className="bg-[#FEF6E4] border border-[#ECCD8A] border-l-[4px] border-l-[#E59A1A] rounded-[4px] p-3.5">
+              <div className="flex items-center gap-2 text-[13px] font-bold text-[#945804]">
+                <Flag className="w-4 h-4 shrink-0" />
+                {flaggedHours.length > 0
+                  ? `Giờ ${flaggedLabelList} bị gắn cờ`
+                  : 'Tất cả các giờ đã khớp nguồn'}
+              </div>
+              <p className="mt-1 text-[12px] text-[#5C3B09] leading-relaxed">
+                {flaggedHours.length > 0
+                  ? `Số liệu bộ giám sát IoT lệch công tơ trên ${site.nguong_lech_pct}%, cần giải trình kèm bằng chứng trước khi đưa vào hồ sơ.`
+                  : 'Không còn khung giờ nào chờ giải trình.'}
+              </p>
+              {flaggedHours.length > 0 && (
+                <button
+                  onClick={() => onNavigate('reconciliation')}
+                  className="mt-2 text-[11.5px] font-semibold text-[#945804] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  Giải trình ngay
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            {/* Thẻ xanh: Hồ sơ sẵn sàng xuất */}
+            <div className="bg-[#EEF4E4] border border-[#C3D8A4] border-l-[4px] border-l-[#2A581B] rounded-[4px] p-3.5">
+              <div className="flex items-center gap-2 text-[13px] font-bold text-[#2A581B]">
+                <FileCheck2 className="w-4 h-4 shrink-0" />
+                Hồ sơ sẵn sàng xuất
+              </div>
+              <p className="mt-1 text-[12px] text-[#32452A] leading-relaxed">
+                Ghi rõ <strong>mức dữ liệu</strong> (đo trực tiếp theo giờ) và{' '}
+                <strong>mức xác minh</strong> (chưa có bên thứ ba). Chỉ đưa phần tự dùng đã đối chiếu.
+              </p>
+              <button
+                onClick={() => onNavigate('dossier')}
+                className="mt-2 text-[11.5px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                Xem hồ sơ I-REC & Scope 2
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+
+          {/* Tóm tắt trạng thái Gateway & Xác nhận mã băm ngoài hệ thống */}
+          <div className="border-t border-[#E5ECD9] pt-3 space-y-2 text-[11.5px] text-[#556250]">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#1D251A]">
+                <Cpu className="w-3.5 h-3.5 text-[#2A581B]" />
+                Bộ giám sát {mainDevice?.dev_id || 'GW01'}
+              </span>
+              <span className="font-mono text-[#2A581B]">
+                seq #{mainDevice?.last_seq ?? 0}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5">
+                {dashboard.chain_integrity.valid ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#68A82E]" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-[#C8372D]" />
+                )}
+                Xác nhận mã băm gần nhất
+              </span>
+              <span className="font-mono text-[11px]">
+                {latestAnchor ? formatTimeShort(latestAnchor.sent_at) : '—'}
+              </span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
