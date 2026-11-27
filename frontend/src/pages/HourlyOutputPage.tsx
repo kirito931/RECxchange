@@ -1,12 +1,13 @@
 import {
   AlertOctagon,
+  Calendar,
   Lightbulb,
   Play,
   Power,
   ShieldX,
   Zap,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -18,7 +19,7 @@ import {
 } from 'recharts';
 import { api } from '../lib/api';
 import {
-  ROLE_META,
+  formatDateVn,
   formatHourRange,
   formatNum,
   formatTimeShort,
@@ -41,26 +42,51 @@ export function HourlyOutputPage({
 }: HourlyOutputPageProps) {
   const [busy, setBusy] = useState(false);
   const [inverterW, setInverterW] = useState(dashboard.demo_mode.mock_inverter_w);
-  const canEdit = ROLE_META[role].canEdit;
+  const [autoStream, setAutoStream] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string>('all');
+
+  const canDemoHardware = role === 'nha_may' || role === 'quan_tri';
+  const isAdmin = role === 'quan_tri';
 
   const { demo_mode, effective_hourly } = dashboard;
   const latestPoint = demo_mode.points[demo_mode.points.length - 1];
 
+  // Danh sách các ngày có trong sổ cái để lọc rõ ràng (không lẫn 15/01 và 16/01)
+  const uniqueDates = Array.from(new Set(effective_hourly.map((r) => formatDateVn(r.bat_dau))));
+  const filteredRows =
+    selectedDate === 'all'
+      ? effective_hourly
+      : effective_hourly.filter((r) => formatDateVn(r.bat_dau) === selectedDate);
+
+  // Tự động gửi gói mỗi 5 giây khi bật chế độ chạy tự động Demo Mode
+  useEffect(() => {
+    if (!autoStream || !canDemoHardware) return;
+    const timer = window.setInterval(() => {
+      void api
+        .triggerDemoTick('normal')
+        .then(() => onRefresh())
+        .catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [autoStream, canDemoHardware, onRefresh]);
+
   async function toggleDemoMode() {
     setBusy(true);
     try {
-      await api.updateDemoConfig(role, {
-        enabled: !demo_mode.enabled,
+      const nextEnabled = !demo_mode.enabled;
+      await api.updateDemoConfig({
+        enabled: nextEnabled,
         mock_inverter_w: inverterW,
       });
+      setAutoStream(nextEnabled);
       onRefresh();
       onNotify(
-        !demo_mode.enabled
-          ? 'Đã bật Chế độ Demo "Bật đèn" (chu kỳ 5 giây/gói).'
+        nextEnabled
+          ? 'Đã bật Chế độ Demo "Bật đèn" — biểu đồ tự động cập nhật gói tin mỗi 5 giây.'
           : 'Đã tắt Chế độ Demo.'
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Lỗi cấu hình', 'err');
+      onNotify(err instanceof Error ? err.message : 'Lỗi cấu hình chế độ Demo', 'err');
     } finally {
       setBusy(false);
     }
@@ -71,18 +97,24 @@ export function HourlyOutputPage({
   ) {
     setBusy(true);
     try {
-      await api.updateDemoConfig(role, { enabled: true, mock_inverter_w: inverterW });
-      await api.triggerDemoTick(role, scenario);
+      if (inverterW !== demo_mode.mock_inverter_w) {
+        await api.updateDemoConfig({ enabled: true, mock_inverter_w: inverterW });
+      }
+      const outcome = await api.triggerDemoTick(scenario);
       onRefresh();
+      const seqNum = outcome?.log?.seq ?? '';
       const labels = {
-        bulb_on_100w: 'ESP32 đã gửi gói tải đèn 100W (ký ECDSA hợp lệ) — điện tự dùng đã tăng!',
-        bulb_on_200w: 'ESP32 đã gửi gói tải đèn 200W (ký ECDSA hợp lệ) — điện tự dùng tăng mạnh!',
-        over_export_flag: 'Phát hiện phát ngược lưới > sản lượng Inverter — đã gắn cờ báo đỏ!',
-        forged_sig: 'Gói tin sai chữ ký ECDSA P-256 đã bị chặn & ghi vào nhật ký từ chối!',
+        bulb_on_100w: `Gói #${seqNum} (tải đèn 100W · ký ECDSA hợp lệ) — điện tự dùng đã tăng!`,
+        bulb_on_200w: `Gói #${seqNum} (tải đèn 200W · ký ECDSA hợp lệ) — điện tự dùng tăng mạnh!`,
+        over_export_flag: `Gói #${seqNum} (phát ngược lưới > sản lượng Inverter) — đã gắn cờ báo đỏ vật lý!`,
+        forged_sig: `Gói giả #${seqNum} sai chữ ký ECDSA P-256 đã bị chặn & ghi vào nhật ký từ chối!`,
       };
-      onNotify(labels[scenario], scenario === 'forged_sig' || scenario === 'over_export_flag' ? 'err' : 'ok');
+      onNotify(
+        labels[scenario],
+        scenario === 'forged_sig' || scenario === 'over_export_flag' ? 'err' : 'ok'
+      );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Không thực hiện được', 'err');
+      onNotify(err instanceof Error ? err.message : 'Không thực hiện được kịch bản', 'err');
     } finally {
       setBusy(false);
     }
@@ -90,192 +122,218 @@ export function HourlyOutputPage({
 
   return (
     <div className="space-y-5">
-      {/* Khung Chế độ Demo "Bật đèn thì điện tự dùng tăng" (Hợp đồng IT-06 với Khoa) */}
-      <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
-        <div className="bg-[#EEF4E4] border-b border-[#CFDABC] px-5 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Lightbulb className="w-4 h-4 text-[#C8820E]" />
-            <div>
-              <h2 className="text-[14px] font-bold text-[#1D251A]">
-                Chế độ Demo Phần cứng Realtime — Kịch bản "Bật đèn thì điện tự dùng tăng" (IT-06)
-              </h2>
-              <p className="text-[11.5px] text-[#556250]">
-                Nhận gói tin mỗi 5 giây từ mạch ESP32-S3 của Khoa (MQTT TLS / HTTP POST) hoặc chạy mô phỏng trực tiếp ngay tại đây.
-              </p>
+      {/* Chỉ hiển thị bảng điều khiển Demo phần cứng cho Nhà máy (D1/D2) và Quản trị; ẩn hẳn với Đơn vị ĐK & Kiểm toán viên */}
+      {canDemoHardware && (
+        <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
+          <div className="bg-[#EEF4E4] border-b border-[#CFDABC] px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Lightbulb className="w-4 h-4 text-[#C8820E] shrink-0" />
+              <div>
+                <h2 className="text-[14px] font-bold text-[#1D251A]">
+                  Chế độ Demo Phần cứng Realtime — Kịch bản "Bật đèn thì điện tự dùng tăng"
+                </h2>
+                <p className="text-[11.5px] text-[#556250]">
+                  Nhận gói tin mỗi 5 giây từ mạch ESP32-S3 hoặc kích hoạt trực tiếp bằng các nút kịch bản bên dưới.
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2.5">
-            <label className="text-[12px] text-[#556250] flex items-center gap-1.5">
-              Inverter giả lập (Điểm A):
-              <input
-                type="number"
-                min={50}
-                max={50000}
-                step={50}
-                disabled={!canEdit}
-                value={inverterW}
-                onChange={(e) => setInverterW(Number(e.target.value))}
-                className="w-24 px-2 py-1 bg-white border border-[#CFDABC] rounded-[4px] font-mono text-[12px] text-right tabular-nums"
-              />
-              <span className="font-mono text-[12px]">W</span>
-            </label>
-            <button
-              onClick={toggleDemoMode}
-              disabled={busy || !canEdit}
-              className={`px-3 py-1.5 rounded-[4px] text-[12px] font-semibold inline-flex items-center gap-1.5 border cursor-pointer disabled:opacity-50 ${
-                demo_mode.enabled
-                  ? 'bg-[#2A581B] text-white border-[#1F4413]'
-                  : 'bg-white text-[#2A581B] border-[#2A581B] hover:bg-[#EEF4E4]'
-              }`}
-            >
-              <Power className="w-3.5 h-3.5" />
-              {demo_mode.enabled ? 'Đang bật Demo Mode' : 'Bật Demo Mode'}
-            </button>
-          </div>
-        </div>
-
-        <div className="p-5 space-y-4">
-          {/* Nút bấm kịch bản kiểm thử nhanh */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              disabled={busy || !canEdit}
-              onClick={() => runScenario('bulb_on_100w')}
-              className="px-3 py-2 text-[12px] font-semibold bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#B8D496] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <Play className="w-3.5 h-3.5" />
-              Bật đèn 100W (Ký ECDSA thật)
-            </button>
-            <button
-              disabled={busy || !canEdit}
-              onClick={() => runScenario('bulb_on_200w')}
-              className="px-3 py-2 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white border border-[#1F4413] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <Zap className="w-3.5 h-3.5 text-[#F2A922]" />
-              Bật đèn 200W (Tăng tự dùng)
-            </button>
-            <button
-              disabled={busy || !canEdit}
-              onClick={() => runScenario('over_export_flag')}
-              className="px-3 py-2 text-[12px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#945804] border border-[#E59A1A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <AlertOctagon className="w-3.5 h-3.5" />
-              Đảo chiều DPDT: Bơm phát lưới &gt; Inverter
-            </button>
-            <button
-              disabled={busy || !canEdit}
-              onClick={() => runScenario('forged_sig')}
-              className="px-3 py-2 text-[12px] font-semibold bg-[#FDF0EF] hover:bg-[#FADBD8] text-[#A8271E] border border-[#E4A19C] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <ShieldX className="w-3.5 h-3.5" />
-              Gửi gói giả sai chữ ký ECDSA
-            </button>
-          </div>
-
-          {/* Hiển thị thông số tức thời của Demo Mode */}
-          {latestPoint && (
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-3">
-                <div className="text-[11px] text-[#556250] uppercase">Inverter (Điểm A)</div>
-                <div className="text-[20px] font-bold text-[#1D251A] tabular-nums">
-                  {formatNum(latestPoint.inverter_w, 0)} W
-                </div>
-              </div>
-              <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-3">
-                <div className="text-[11px] text-[#556250] uppercase">Phát lên lưới (Điểm B)</div>
-                <div className="text-[20px] font-bold text-[#C8820E] tabular-nums">
-                  {formatNum(latestPoint.export_w, 0)} W
-                </div>
-              </div>
-              <div className="border border-[#B8D496] bg-[#EEF4E4] rounded-[4px] p-3">
-                <div className="text-[11px] text-[#2A581B] uppercase font-semibold">
-                  Điện tự dùng (E_tự_dùng)
-                </div>
-                <div className="text-[20px] font-bold text-[#2A581B] tabular-nums">
-                  {formatNum(latestPoint.self_consumed_w, 0)} W
-                </div>
-              </div>
-              <div
-                className={`border rounded-[4px] p-3 ${
-                  latestPoint.flagged
-                    ? 'border-[#C8372D] bg-[#FDF0EF] text-[#A8271E]'
-                    : 'border-[#CFDABC] bg-[#FAFBF5] text-[#2A581B]'
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="text-[12px] text-[#556250] flex items-center gap-1.5">
+                Inverter (Điểm A):
+                <input
+                  type="number"
+                  min={50}
+                  max={50000}
+                  step={50}
+                  value={inverterW}
+                  onChange={(e) => setInverterW(Number(e.target.value))}
+                  className="w-20 px-2 py-1 bg-white border border-[#CFDABC] rounded-[4px] font-mono text-[12px] text-right tabular-nums"
+                />
+                <span className="font-mono text-[12px]">W</span>
+              </label>
+              <button
+                type="button"
+                onClick={toggleDemoMode}
+                disabled={busy}
+                className={`px-3 py-1.5 rounded-[4px] text-[12px] font-semibold inline-flex items-center gap-1.5 border cursor-pointer disabled:opacity-50 ${
+                  demo_mode.enabled
+                    ? 'bg-[#2A581B] text-white border-[#1F4413]'
+                    : 'bg-white text-[#2A581B] border-[#2A581B] hover:bg-[#EEF4E4]'
                 }`}
               >
-                <div className="text-[11px] uppercase font-semibold">Trạng thái gói #{latestPoint.seq}</div>
-                <div className="text-[13px] font-bold mt-1">
-                  {latestPoint.flagged ? 'BÁO ĐỎ: Bất thường vật lý' : 'Hợp lệ · Chữ ký ECDSA PASS'}
+                <Power className="w-3.5 h-3.5" />
+                {demo_mode.enabled
+                  ? autoStream
+                    ? 'Đang phát tự động (5s)'
+                    : 'Đang bật Demo Mode'
+                  : 'Bật Demo Mode (5s)'}
+              </button>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => runScenario('bulb_on_100w')}
+                className="px-3 py-2 text-[12px] font-semibold bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#B8D496] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Play className="w-3.5 h-3.5" />
+                Bật đèn 100W
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => runScenario('bulb_on_200w')}
+                className="px-3 py-2 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white border border-[#1F4413] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Zap className="w-3.5 h-3.5 text-[#F2A922]" />
+                Bật đèn 200W (Tăng tự dùng)
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => runScenario('over_export_flag')}
+                className="px-3 py-2 text-[12px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#945804] border border-[#E59A1A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <AlertOctagon className="w-3.5 h-3.5" />
+                Đảo chiều DPDT: Phát lưới &gt; Inverter
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => runScenario('forged_sig')}
+                  className="px-3 py-2 text-[12px] font-semibold bg-[#FDF0EF] hover:bg-[#FADBD8] text-[#A8271E] border border-[#E4A19C] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <ShieldX className="w-3.5 h-3.5" />
+                  Gửi gói giả sai chữ ký ECDSA
+                </button>
+              )}
+            </div>
+
+            {latestPoint && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-3">
+                  <div className="text-[11px] text-[#556250] uppercase">Inverter (Điểm A)</div>
+                  <div className="text-[19px] font-bold text-[#1D251A] tabular-nums">
+                    {formatNum(latestPoint.inverter_w, 0)} W
+                  </div>
+                </div>
+                <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-3">
+                  <div className="text-[11px] text-[#556250] uppercase">Phát lên lưới (Điểm B)</div>
+                  <div className="text-[19px] font-bold text-[#C8820E] tabular-nums">
+                    {formatNum(latestPoint.export_w, 0)} W
+                  </div>
+                </div>
+                <div className="border border-[#B8D496] bg-[#EEF4E4] rounded-[4px] p-3">
+                  <div className="text-[11px] text-[#2A581B] uppercase font-semibold">
+                    Điện tự dùng (E_tự_dùng)
+                  </div>
+                  <div className="text-[19px] font-bold text-[#2A581B] tabular-nums">
+                    {formatNum(latestPoint.self_consumed_w, 0)} W
+                  </div>
+                </div>
+                <div
+                  className={`border rounded-[4px] p-3 ${
+                    latestPoint.flagged
+                      ? 'border-[#C8372D] bg-[#FDF0EF] text-[#A8271E]'
+                      : 'border-[#CFDABC] bg-[#FAFBF5] text-[#2A581B]'
+                  }`}
+                >
+                  <div className="text-[11px] uppercase font-semibold">
+                    Gói #{latestPoint.seq}
+                  </div>
+                  <div className="text-[12.5px] font-bold mt-1">
+                    {latestPoint.flagged ? 'BÁO ĐỎ: Bất thường vật lý' : 'Hợp lệ · Chữ ký ECDSA PASS'}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {latestPoint?.flagged && (
-            <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] px-3.5 py-2.5 text-[12.5px] text-[#A8271E] font-medium">
-              {latestPoint.flag_reason}
-            </div>
-          )}
+            {latestPoint?.flagged && (
+              <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] px-3.5 py-2.5 text-[12.5px] text-[#A8271E] font-medium">
+                {latestPoint.flag_reason}
+              </div>
+            )}
 
-          {demo_mode.points.length > 0 && (
-            <div className="h-[190px] w-full border border-[#E5ECD9] rounded-[4px] p-2 bg-[#FAFBF5]">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart
-                  data={demo_mode.points.map((p) => ({
-                    time: formatTimeShort(p.ts),
-                    inverter_w: p.inverter_w,
-                    self_consumed_w: p.self_consumed_w,
-                    export_w: p.export_w,
-                  }))}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E5ECD9" />
-                  <XAxis dataKey="time" tick={{ fontSize: 11, fill: '#556250' }} />
-                  <YAxis tick={{ fontSize: 11, fill: '#556250' }} unit="W" />
-                  <Tooltip />
-                  <Area
-                    type="stepAfter"
-                    dataKey="self_consumed_w"
-                    name="Tự dùng (W)"
-                    stroke="#2A581B"
-                    fill="#B8D496"
-                    fillOpacity={0.55}
-                    strokeWidth={2}
-                  />
-                  <Area
-                    type="stepAfter"
-                    dataKey="export_w"
-                    name="Phát lưới (W)"
-                    stroke="#E59A1A"
-                    fill="#FEF6E4"
-                    fillOpacity={0.5}
-                    strokeWidth={2}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </section>
+            {demo_mode.points.length > 0 && (
+              <div className="h-[190px] w-full border border-[#E5ECD9] rounded-[4px] p-2 bg-[#FAFBF5]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={demo_mode.points.map((p) => ({
+                      time: formatTimeShort(p.ts),
+                      self_consumed_w: p.self_consumed_w,
+                      export_w: p.export_w,
+                    }))}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E5ECD9" />
+                    <XAxis dataKey="time" tick={{ fontSize: 11, fill: '#556250' }} />
+                    <YAxis tick={{ fontSize: 11, fill: '#556250' }} unit="W" />
+                    <Tooltip />
+                    <Area
+                      type="stepAfter"
+                      dataKey="self_consumed_w"
+                      name="Tự dùng (W)"
+                      stroke="#2A581B"
+                      fill="#B8D496"
+                      fillOpacity={0.55}
+                      strokeWidth={2}
+                    />
+                    <Area
+                      type="stepAfter"
+                      dataKey="export_w"
+                      name="Phát lưới (W)"
+                      stroke="#E59A1A"
+                      fill="#FEF6E4"
+                      fillOpacity={0.5}
+                      strokeWidth={2}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
-      {/* Bảng 12 trường bản ghi theo giờ đúng chuẩn Slide B4a */}
+      {/* Bảng dữ liệu chuẩn hóa theo giờ — CÓ CỘT NGÀY & BỘ LỌC NGÀY RÕ RÀNG */}
       <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#CFDABC] flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#CFDABC] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-bold text-[#1D251A]">
               Bảng dữ liệu chuẩn hóa theo giờ (12 trường chuẩn RECxchange)
             </h2>
             <p className="text-[12px] text-[#556250]">
-              Mọi bản ghi dùng giờ Việt Nam (UTC+7) và mốc tròn giờ · Công thức: Tự dùng = Tổng phát − Bán lưới
+              Giờ Việt Nam (UTC+7), mốc tròn giờ · Công thức: Tự dùng = Tổng phát − Bán lưới
             </p>
           </div>
-          <span className="font-mono text-[11.5px] px-2.5 py-1 bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[3px]">
-            {effective_hourly.length} khung giờ hiệu lực
-          </span>
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[12px] text-[#556250]">
+              <Calendar className="w-3.5 h-3.5 text-[#2A581B]" />
+              <select
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] rounded-[4px] text-[12px] font-medium text-[#1D251A]"
+              >
+                <option value="all">Tất cả ngày ({effective_hourly.length} giờ)</option>
+                {uniqueDates.map((d) => (
+                  <option key={d} value={d}>
+                    Ngày {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px] border-collapse">
             <thead>
-              <tr className="bg-[#2A581B] text-white text-left text-[11.5px] uppercase tracking-[0.03em]">
+              <tr className="bg-[#2A581B] text-white text-left text-[11px] uppercase tracking-[0.03em]">
+                <th className="py-2.5 px-3 font-semibold">Ngày</th>
                 <th className="py-2.5 px-3 font-semibold">Khung giờ (UTC+7)</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Tổng phát (kWh)</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Bán lưới EVN</th>
@@ -289,7 +347,7 @@ export function HourlyOutputPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5ECD9]">
-              {effective_hourly.map((r) => {
+              {filteredRows.map((r) => {
                 const st = statusMeta(r.trang_thai);
                 const isFlagged = r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh';
                 return (
@@ -297,6 +355,9 @@ export function HourlyOutputPage({
                     key={`${r.id}-${r.chain_index}`}
                     className={isFlagged ? 'bg-[#FEFBF2]' : 'hover:bg-[#F9FAF4]'}
                   >
+                    <td className="py-2.5 px-3 font-mono text-[11.5px] text-[#556250] whitespace-nowrap">
+                      {formatDateVn(r.bat_dau)}
+                    </td>
                     <td className="py-2.5 px-3 font-mono font-medium text-[#1D251A] whitespace-nowrap">
                       {formatHourRange(r.bat_dau, r.ket_thuc)}
                       {r.record_type === 'dieu_chinh' && (
@@ -329,10 +390,10 @@ export function HourlyOutputPage({
                     <td className="py-2.5 px-3 text-right tabular-nums text-[#556250]">
                       {formatNum(r.mua_luoi_kwh, 1)}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-[#556250]">
+                    <td className="py-2.5 px-3 font-mono text-[11px] text-[#556250] whitespace-nowrap">
                       {r.nguon_tong_phat} / {r.nguon_ban_luoi}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px] uppercase">
+                    <td className="py-2.5 px-3 font-mono text-[11px] uppercase whitespace-nowrap">
                       {r.muc_du_lieu === 'gio' ? 'Giờ' : 'Tháng'}
                     </td>
                     <td className="py-2.5 px-3">

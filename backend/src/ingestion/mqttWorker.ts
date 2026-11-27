@@ -40,16 +40,18 @@ class MqttIngestionWorker {
     });
 
     this.client.on('message', (_topic, payloadBuf) => {
-      try {
-        const json = JSON.parse(payloadBuf.toString('utf8'));
-        const res = processIncomingTelemetry(json, 'mqtt_tls');
-        this.messagesProcessed++;
-        console.log(
-          `[MQTT] Nhận gói seq=${res.log.seq} dev=${res.log.dev_id} -> ${res.accepted ? 'HỢP LỆ' : 'TỪ CHỐI: ' + res.log.reject_reason}`
-        );
-      } catch (err) {
-        console.error('[MQTT] Lỗi parse gói tin:', err instanceof Error ? err.message : err);
-      }
+      void (async () => {
+        try {
+          const json = JSON.parse(payloadBuf.toString('utf8'));
+          const res = await processIncomingTelemetry(json, 'mqtt_tls');
+          this.messagesProcessed++;
+          console.log(
+            `[MQTT] Nhận gói seq=${res.log.seq} dev=${res.log.dev_id} -> ${res.accepted ? 'HỢP LỆ' : 'TỪ CHỐI: ' + res.log.reject_reason}`
+          );
+        } catch (err) {
+          console.error('[MQTT] Lỗi parse gói tin:', err instanceof Error ? err.message : err);
+        }
+      })();
     });
 
     this.client.on('error', (err) => {

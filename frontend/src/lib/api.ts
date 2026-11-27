@@ -6,22 +6,19 @@ import type {
   DemoModeState,
   DossierReport,
   MonthlyBillSummary,
-  UserRole,
 } from '../types/recx';
+import { getAuthToken } from './auth';
 
 const BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const API = `${BASE}/api/v1`;
 
-async function request<T>(
-  path: string,
-  role: UserRole,
-  options: RequestInit = {}
-): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getAuthToken();
   const res = await fetch(`${API}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      'x-recx-role': role,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
   });
@@ -40,11 +37,18 @@ async function request<T>(
 
 export const api = {
   streamUrl: `${API}/stream`,
-  exportCsvUrl: `${API}/dossier/export-csv`,
 
-  getDashboard: (role: UserRole) => request<DashboardPayload>('/dashboard', role),
+  getExportCsvUrl: (auditToken?: string) => {
+    if (auditToken) {
+      return `${API}/dossier/export-csv?audit_token=${encodeURIComponent(auditToken)}`;
+    }
+    const token = getAuthToken();
+    return `${API}/dossier/export-csv${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+  },
 
-  getDossier: (role: UserRole, logExport = false, format = 'json', retiredIrecMwh = 0) => {
+  getDashboard: () => request<DashboardPayload>('/dashboard'),
+
+  getDossier: (logExport = false, format = 'json', retiredIrecMwh = 0) => {
     const params = new URLSearchParams();
     if (logExport) {
       params.set('log_export', 'true');
@@ -54,84 +58,87 @@ export const api = {
       params.set('retired_irec_mwh', String(retiredIrecMwh));
     }
     const qs = params.toString();
-    return request<DossierReport>(`/dossier${qs ? `?${qs}` : ''}`, role);
+    return request<DossierReport>(`/dossier${qs ? `?${qs}` : ''}`);
   },
 
-  updateDemoConfig: (role: UserRole, patch: Partial<Omit<DemoModeState, 'points'>>) =>
-    request<DemoModeState>('/demo/config', role, {
+  updateDemoConfig: (patch: Partial<Omit<DemoModeState, 'points'>>) =>
+    request<DemoModeState>('/demo/config', {
       method: 'POST',
       body: JSON.stringify(patch),
     }),
 
   triggerDemoTick: (
-    role: UserRole,
     scenario: 'normal' | 'bulb_on_100w' | 'bulb_on_200w' | 'over_export_flag' | 'forged_sig'
   ) =>
-    request<unknown>('/demo/simulate-tick', role, {
-      method: 'POST',
-      body: JSON.stringify({ scenario }),
-    }),
+    request<{ accepted: boolean; log: { seq: number; reject_reason: string | null }; demo_point?: unknown }>(
+      '/demo/simulate-tick',
+      {
+        method: 'POST',
+        body: JSON.stringify({ scenario }),
+      }
+    ),
 
-  updateThreshold: (role: UserRole, nguong_lech_pct: number) =>
-    request('/site/threshold', role, {
+  updateThreshold: (nguong_lech_pct: number) =>
+    request('/site/threshold', {
       method: 'PATCH',
       body: JSON.stringify({ nguong_lech_pct }),
     }),
 
-  importCsv: (role: UserRole, csv: string, muc_du_lieu: 'gio' | 'thang') =>
-    request<{ imported: number }>('/reconciliation/import-csv', role, {
-      method: 'POST',
-      body: JSON.stringify({ csv, muc_du_lieu }),
-    }),
+  importCsv: (csv: string, muc_du_lieu: 'gio' | 'thang') =>
+    request<{ imported: number; skipped_duplicates: number; message: string }>(
+      '/reconciliation/import-csv',
+      {
+        method: 'POST',
+        body: JSON.stringify({ csv, muc_du_lieu }),
+      }
+    ),
 
   explainFlaggedRecord: (
-    role: UserRole,
     ref_record_id: number,
     adjustment_reason: string,
     evidence_note: string
   ) =>
-    request('/reconciliation/explain', role, {
+    request('/reconciliation/explain', {
       method: 'POST',
       body: JSON.stringify({ ref_record_id, adjustment_reason, evidence_note }),
     }),
 
   updateMonthlyBill: (
-    role: UserRole,
     evn_ban_luoi_kwh: number,
     evn_mua_luoi_kwh: number,
     ky_chot: string
   ) =>
-    request<MonthlyBillSummary>('/reconciliation/monthly-bill', role, {
+    request<MonthlyBillSummary>('/reconciliation/monthly-bill', {
       method: 'POST',
       body: JSON.stringify({ evn_ban_luoi_kwh, evn_mua_luoi_kwh, ky_chot }),
     }),
 
-  verifyChain: (role: UserRole) => request<ChainVerificationResult>('/ledger/verify', role),
+  verifyChain: () => request<ChainVerificationResult>('/ledger/verify'),
 
-  simulateTamper: (role: UserRole, chain_index: number, delta_kwh = 25) =>
-    request<{ verification: ChainVerificationResult }>('/ledger/simulate-tamper', role, {
+  simulateTamper: (chain_index: number, delta_kwh = 25) =>
+    request<{ verification: ChainVerificationResult }>('/ledger/simulate-tamper', {
       method: 'POST',
       body: JSON.stringify({ chain_index, delta_kwh }),
     }),
 
-  restoreTamper: (role: UserRole) =>
-    request<{ verification: ChainVerificationResult }>('/ledger/restore-tamper', role, {
+  restoreTamper: () =>
+    request<{ verification: ChainVerificationResult }>('/ledger/restore-tamper', {
       method: 'POST',
     }),
 
-  dispatchAnchor: (role: UserRole, anchor_type: 'hourly_external' | 'daily_email') =>
-    request('/ledger/anchor', role, {
+  dispatchAnchor: (anchor_type: 'hourly_external' | 'daily_email') =>
+    request('/ledger/anchor', {
       method: 'POST',
       body: JSON.stringify({ anchor_type }),
     }),
 
-  run201010Test: (role: UserRole) =>
-    request<AntiTamper201010Result>('/tests/anti-tamper-20-10-10', role, {
+  run201010Test: () =>
+    request<AntiTamper201010Result>('/tests/anti-tamper-20-10-10', {
       method: 'POST',
     }),
 
-  createAuditLink: (role: UserRole, label: string, expires_days = 30) =>
-    request<AuditLink>('/audit-links', role, {
+  createAuditLink: (label: string, expires_days = 30) =>
+    request<AuditLink>('/audit-links', {
       method: 'POST',
       body: JSON.stringify({ label, expires_days }),
     }),
@@ -149,8 +156,8 @@ export const api = {
     }>;
   },
 
-  resetDemo: (role: UserRole) =>
-    request<{ ok: boolean; supabase_reset: boolean; note: string }>('/admin/reset', role, {
+  resetDemo: () =>
+    request<{ ok: boolean; supabase_reset: boolean; note: string }>('/admin/reset', {
       method: 'POST',
     }),
 };

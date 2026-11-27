@@ -30,10 +30,27 @@ const DATA_FILE = process.env.VERCEL
 
 type RealtimeListener = (event: { type: string; payload: unknown }) => void;
 
+function formatVnTime(date = new Date()): string {
+  return date.toLocaleTimeString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+function formatVnDate(date = new Date()): string {
+  return date.toLocaleDateString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
 class RecxStore {
   private state: StoreSnapshot;
   private supabase: SupabaseClient | null = null;
-  private initializedFromSupabase = false;
   private syncPromise: Promise<void> | null = null;
   private listeners = new Set<RealtimeListener>();
 
@@ -64,6 +81,7 @@ class RecxStore {
   }
 
   private persistLocal(snapshot: StoreSnapshot = this.state) {
+    if (this.supabase) return; // Khi có Supabase thì Supabase là nguồn sự thật duy nhất
     try {
       fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
       fs.writeFileSync(DATA_FILE, JSON.stringify(snapshot, null, 2), 'utf8');
@@ -73,70 +91,80 @@ class RecxStore {
   }
 
   /**
-   * Đồng bộ đọc tươi trực tiếp từ Supabase PostgreSQL (forceFresh = true để phát hiện ngay
-   * khi kiểm toán viên / BGK sửa thẳng 1 dòng trong Supabase Table Editor!).
+   * Đọc tươi trực tiếp từ Supabase PostgreSQL trong đúng 1 lượt Promise.all song song (~150-300ms).
+   * Đảm bảo mọi Vercel Serverless instance luôn thấy cùng 1 dữ liệu (chấm dứt lỗi nhảy 13 <-> 19 bản ghi).
    */
-  public async ensureInitialized(forceFresh = false): Promise<void> {
+  public async syncFromSupabase(): Promise<void> {
     if (!this.supabase) return;
-    if (this.initializedFromSupabase && !forceFresh) return;
     if (this.syncPromise) return this.syncPromise;
 
     this.syncPromise = (async () => {
       const sb = this.supabase!;
-      const { data: siteRow, error: siteErr } = await sb
-        .from('sites')
-        .select('*')
-        .eq('ma_he', 'BD-001')
-        .maybeSingle();
+      const [siteRes, devRes, hrRes, rawRes, anchorRes, linkRes, logRes, billRes, rtRes] =
+        await Promise.all([
+          sb.from('sites').select('*').eq('ma_he', 'BD-001').maybeSingle(),
+          sb.from('devices').select('*'),
+          sb.from('hourly_records').select('*').order('chain_index', { ascending: true }),
+          sb.from('raw_telemetry_logs').select('*').order('id', { ascending: false }).limit(80),
+          sb.from('hash_anchors').select('*').order('id', { ascending: false }).limit(30),
+          sb.from('audit_links').select('*').order('created_at', { ascending: false }).limit(30),
+          sb.from('access_audit_logs').select('*').order('id', { ascending: false }).limit(40),
+          sb.from('monthly_bills').select('*').eq('ma_he', 'BD-001').maybeSingle(),
+          sb.from('system_runtime_state').select('*'),
+        ]);
 
-      if (siteErr) {
-        console.warn('[Supabase] Không đọc được bảng sites:', siteErr.message);
+      if (siteRes.error) {
+        console.warn('[Supabase] Không đọc được bảng sites:', siteRes.error.message);
         return;
       }
 
-      if (siteRow) {
+      if (siteRes.data) {
+        const s = siteRes.data;
         this.state.site = {
-          ma_he: siteRow.ma_he,
-          ten_nha_may: siteRow.ten_nha_may,
-          nganh_hang: siteRow.nganh_hang,
-          dia_diem: siteRow.dia_diem,
-          cong_suat_kwp: Number(siteRow.cong_suat_kwp),
-          ngay_van_hanh: siteRow.ngay_van_hanh,
-          chu_so_huu: siteRow.chu_so_huu,
-          phan_loai_ho_tro: siteRow.phan_loai_ho_tro,
-          so_hieu_cong_to: siteRow.so_hieu_cong_to,
-          han_kiem_dinh_cong_to: siteRow.han_kiem_dinh_cong_to,
-          hang_inverter: siteRow.hang_inverter,
-          nguong_lech_pct: Number(siteRow.nguong_lech_pct),
-          he_so_phat_thai_luoi: Number(siteRow.he_so_phat_thai_luoi),
+          ma_he: s.ma_he,
+          ten_nha_may: s.ten_nha_may,
+          nganh_hang: s.nganh_hang,
+          dia_diem: s.dia_diem,
+          cong_suat_kwp: Number(s.cong_suat_kwp),
+          ngay_van_hanh: s.ngay_van_hanh,
+          chu_so_huu: s.chu_so_huu,
+          phan_loai_ho_tro: s.phan_loai_ho_tro,
+          so_hieu_cong_to: s.so_hieu_cong_to,
+          han_kiem_dinh_cong_to: s.han_kiem_dinh_cong_to,
+          hang_inverter: s.hang_inverter,
+          nguong_lech_pct: Number(s.nguong_lech_pct),
+          he_so_phat_thai_luoi: Number(s.he_so_phat_thai_luoi),
         } as Site;
       }
-
-      const [devRes, hrRes, rawRes, anchorRes, linkRes, logRes, billRes] = await Promise.all([
-        sb.from('devices').select('*'),
-        sb.from('hourly_records').select('*').order('chain_index', { ascending: true }),
-        sb.from('raw_telemetry_logs').select('*').order('id', { ascending: false }).limit(100),
-        sb.from('hash_anchors').select('*').order('id', { ascending: false }).limit(50),
-        sb.from('audit_links').select('*').order('created_at', { ascending: false }),
-        sb.from('access_audit_logs').select('*').order('id', { ascending: false }).limit(50),
-        sb.from('monthly_bills').select('*').eq('ma_he', 'BD-001').maybeSingle(),
-      ]);
 
       // Nếu DB Supabase trống -> tự động nạp dữ liệu chuẩn 13 bản ghi sạch
       if (!hrRes.error && Array.isArray(hrRes.data) && hrRes.data.length === 0) {
         await this.seedSupabaseTables();
-        this.initializedFromSupabase = true;
         return;
       }
 
+      // Đọc trạng thái runtime chung (demo_mode, tampered_simulation, demo_private_key) từ Supabase
+      let savedDemoPrivKey: string | undefined;
+      if (!rtRes.error && Array.isArray(rtRes.data)) {
+        for (const row of rtRes.data) {
+          if (row.key === 'demo_mode' && row.value) {
+            this.state.demo_mode = row.value;
+          } else if (row.key === 'tampered_simulation' && row.value) {
+            this.state.tampered_simulation = row.value;
+          } else if (row.key === 'gw01_demo_private_key' && row.value?.pem) {
+            savedDemoPrivKey = String(row.value.pem);
+          }
+        }
+      }
+
       if (!devRes.error && devRes.data?.length) {
-        const localDemoPriv = this.state.devices[0]?.private_key_pem_demo;
+        const fallbackPriv = savedDemoPrivKey || this.state.devices[0]?.private_key_pem_demo;
         this.state.devices = devRes.data.map((d) => ({
           dev_id: d.dev_id,
           site_id: d.site_id,
           model: d.model,
           public_key_pem: d.public_key_pem,
-          private_key_pem_demo: d.dev_id === 'GW01' ? localDemoPriv : undefined,
+          private_key_pem_demo: d.dev_id === 'GW01' ? fallbackPriv : undefined,
           last_seq: Number(d.last_seq),
           last_seen_at: d.last_seen_at,
           firmware_version: d.firmware_version || 'v1.0.0',
@@ -173,14 +201,10 @@ class RecxStore {
           created_at: r.created_at,
         }));
 
-        // Giữ nguyên mô phỏng sửa lén trong phiên nếu người dùng đang bấm nút mô phỏng
-        if (sim.active && sim.tampered_chain_index !== null) {
+        if (sim?.active && sim.tampered_chain_index !== null) {
           const target = freshHourly.find((x) => x.chain_index === sim.tampered_chain_index);
-          const currentTampered = this.state.hourly_records.find(
-            (x) => x.chain_index === sim.tampered_chain_index
-          );
-          if (target && currentTampered) {
-            target.tu_dung_kwh = currentTampered.tu_dung_kwh;
+          if (target && sim.original_tu_dung_kwh !== null) {
+            target.tu_dung_kwh = Number((sim.original_tu_dung_kwh + 25).toFixed(3));
           }
         }
         this.state.hourly_records = freshHourly;
@@ -202,7 +226,7 @@ class RecxStore {
         );
       }
 
-      if (!rawRes.error && rawRes.data?.length) {
+      if (!rawRes.error && Array.isArray(rawRes.data)) {
         this.state.raw_telemetry_logs = rawRes.data.map((l) => ({
           id: Number(l.id),
           site_id: l.site_id,
@@ -217,7 +241,8 @@ class RecxStore {
           signature_b64: l.signature_b64,
           verification_status: l.verification_status,
           reject_reason: l.reject_reason,
-          physical_check_status: l.physical_check_status === 'flagged' ? 'flagged' : 'ok',
+          physical_check_status:
+            l.physical_check_status === 'flagged' || Number(l.power_w) < 0 ? 'flagged' : 'ok',
           physical_check_note:
             l.physical_check_note ||
             (l.verification_status === 'rejected'
@@ -231,7 +256,7 @@ class RecxStore {
         }));
       }
 
-      if (!anchorRes.error && anchorRes.data?.length) {
+      if (!anchorRes.error && Array.isArray(anchorRes.data)) {
         this.state.hash_anchors = anchorRes.data.map((a) => ({
           id: Number(a.id),
           ma_he: a.ma_he,
@@ -245,11 +270,11 @@ class RecxStore {
         }));
       }
 
-      if (!linkRes.error && linkRes.data?.length) {
+      if (!linkRes.error && Array.isArray(linkRes.data)) {
         this.state.audit_links = linkRes.data;
       }
 
-      if (!logRes.error && logRes.data?.length) {
+      if (!logRes.error && Array.isArray(logRes.data)) {
         this.state.access_audit_logs = logRes.data.map((l) => ({
           id: Number(l.id),
           actor_role: l.actor_role,
@@ -260,8 +285,6 @@ class RecxStore {
           created_at: l.created_at,
         }));
       }
-
-      this.initializedFromSupabase = true;
     })();
 
     try {
@@ -269,6 +292,15 @@ class RecxStore {
     } finally {
       this.syncPromise = null;
     }
+  }
+
+  private async saveRuntimeKey(key: string, value: unknown) {
+    if (!this.supabase) return;
+    await this.supabase.from('system_runtime_state').upsert({
+      key,
+      value,
+      updated_at: new Date().toISOString(),
+    });
   }
 
   private async seedSupabaseTables() {
@@ -288,63 +320,73 @@ class RecxStore {
         firmware_version: d.firmware_version,
         is_active: d.is_active,
       });
+      if (d.dev_id === 'GW01' && d.private_key_pem_demo) {
+        await this.saveRuntimeKey('gw01_demo_private_key', { pem: d.private_key_pem_demo });
+      }
     }
-    await sb.from('hourly_records').insert(
-      seed.hourly_records.map((r) => ({
-        chain_index: r.chain_index,
-        ma_he: r.ma_he,
-        bat_dau: r.bat_dau,
-        ket_thuc: r.ket_thuc,
-        tong_phat_kwh: r.tong_phat_kwh,
-        ban_luoi_kwh: r.ban_luoi_kwh,
-        mua_luoi_kwh: r.mua_luoi_kwh,
-        tu_dung_kwh: r.tu_dung_kwh,
-        giam_sat_ban_luoi_kwh: r.giam_sat_ban_luoi_kwh,
-        nguon_tong_phat: r.nguon_tong_phat,
-        nguon_ban_luoi: r.nguon_ban_luoi,
-        muc_du_lieu: r.muc_du_lieu,
-        trang_thai: r.trang_thai,
-        lech_nguon_pct: r.lech_nguon_pct,
-        flag_reasons: r.flag_reasons,
-        record_type: r.record_type,
-        ref_record_id: r.ref_record_id,
-        adjustment_reason: r.adjustment_reason,
-        evidence_note: r.evidence_note,
-        prev_hash: r.prev_hash,
-        record_hash: r.record_hash,
-      }))
-    );
-    await sb.from('raw_telemetry_logs').insert(
-      seed.raw_telemetry_logs.map((l) => ({
-        site_id: l.site_id,
-        dev_id: l.dev_id,
-        seq: l.seq,
-        device_ts: l.ts,
-        server_received_at: l.server_received_at,
-        imp_kwh: l.imp_kwh,
-        exp_kwh: l.exp_kwh,
-        power_w: l.power_w,
-        backfill: l.backfill,
-        signature_b64: l.signature_b64,
-        verification_status: l.verification_status,
-        reject_reason: l.reject_reason,
-        clock_drift_sec: l.clock_drift_sec,
-        canonical_payload: l.canonical_payload,
-      }))
-    );
-    await sb.from('hash_anchors').insert(
-      seed.hash_anchors.map((a) => ({
-        ma_he: a.ma_he,
-        anchor_type: a.anchor_type,
-        period_label: a.period_label,
-        chain_index_from: a.chain_index_from,
-        chain_index_to: a.chain_index_to,
-        head_hash: a.head_hash,
-        recipients: a.recipients,
-        sent_at: a.sent_at,
-      }))
-    );
-    await sb.from('audit_links').upsert(seed.audit_links);
+
+    await Promise.all([
+      sb.from('hourly_records').insert(
+        seed.hourly_records.map((r) => ({
+          chain_index: r.chain_index,
+          ma_he: r.ma_he,
+          bat_dau: r.bat_dau,
+          ket_thuc: r.ket_thuc,
+          tong_phat_kwh: r.tong_phat_kwh,
+          ban_luoi_kwh: r.ban_luoi_kwh,
+          mua_luoi_kwh: r.mua_luoi_kwh,
+          tu_dung_kwh: r.tu_dung_kwh,
+          giam_sat_ban_luoi_kwh: r.giam_sat_ban_luoi_kwh,
+          nguon_tong_phat: r.nguon_tong_phat,
+          nguon_ban_luoi: r.nguon_ban_luoi,
+          muc_du_lieu: r.muc_du_lieu,
+          trang_thai: r.trang_thai,
+          lech_nguon_pct: r.lech_nguon_pct,
+          flag_reasons: r.flag_reasons,
+          record_type: r.record_type,
+          ref_record_id: r.ref_record_id,
+          adjustment_reason: r.adjustment_reason,
+          evidence_note: r.evidence_note,
+          prev_hash: r.prev_hash,
+          record_hash: r.record_hash,
+        }))
+      ),
+      sb.from('raw_telemetry_logs').insert(
+        seed.raw_telemetry_logs.map((l) => ({
+          site_id: l.site_id,
+          dev_id: l.dev_id,
+          seq: l.seq,
+          device_ts: l.ts,
+          server_received_at: l.server_received_at,
+          imp_kwh: l.imp_kwh,
+          exp_kwh: l.exp_kwh,
+          power_w: l.power_w,
+          backfill: l.backfill,
+          signature_b64: l.signature_b64,
+          verification_status: l.verification_status,
+          reject_reason: l.reject_reason,
+          physical_check_status: l.physical_check_status,
+          physical_check_note: l.physical_check_note,
+          clock_drift_sec: l.clock_drift_sec,
+          canonical_payload: l.canonical_payload,
+        }))
+      ),
+      sb.from('hash_anchors').insert(
+        seed.hash_anchors.map((a) => ({
+          ma_he: a.ma_he,
+          anchor_type: a.anchor_type,
+          period_label: a.period_label,
+          chain_index_from: a.chain_index_from,
+          chain_index_to: a.chain_index_to,
+          head_hash: a.head_hash,
+          recipients: a.recipients,
+          sent_at: a.sent_at,
+        }))
+      ),
+      sb.from('audit_links').upsert(seed.audit_links),
+      this.saveRuntimeKey('demo_mode', seed.demo_mode),
+      this.saveRuntimeKey('tampered_simulation', seed.tampered_simulation),
+    ]);
   }
 
   public subscribe(listener: RealtimeListener): () => void {
@@ -362,8 +404,8 @@ class RecxStore {
     }
   }
 
-  public getStorageMode(): 'supabase_hybrid' | 'local_demo' {
-    return this.supabase ? 'supabase_hybrid' : 'local_demo';
+  public getStorageMode(): 'supabase_pg' | 'local_demo' {
+    return this.supabase ? 'supabase_pg' : 'local_demo';
   }
 
   public getSnapshot(): StoreSnapshot {
@@ -379,16 +421,17 @@ class RecxStore {
       if (!error) {
         await this.seedSupabaseTables();
         supabaseReset = true;
-        note = 'Đã đặt lại sạch cả dữ liệu trên Supabase PostgreSQL về 13 bản ghi chuẩn (đã xóa bản ghi test).';
+        note =
+          'Đã đặt lại sạch hoàn toàn cơ sở dữ liệu Supabase PostgreSQL về 13 bản ghi chuẩn (đã xóa mọi bản ghi thử nghiệm).';
       } else {
-        note = `Đã đặt lại bộ nhớ cục bộ. Để xóa cả bản ghi test trên Supabase (vì bảng có Trigger Append-Only), hãy chạy file SQL 002_monthly_bills_and_demo_reset.sql trong Supabase SQL Editor rồi bấm lại nút này (${error.message}).`;
+        note = `Không thể reset trên Supabase: ${error.message}. Hãy chạy lại file 002_monthly_bills_and_demo_reset.sql (bản v2.2 đã thêm WHERE true) trong Supabase SQL Editor.`;
+        return { ok: false, supabase_reset: false, note };
       }
+    } else {
+      this.state = createSeedSnapshot();
+      this.persistLocal();
     }
 
-    if (!supabaseReset) {
-      this.state = createSeedSnapshot();
-    }
-    this.persistLocal();
     this.emit('state_reset', { at: new Date().toISOString() });
     return { ok: true, supabase_reset: supabaseReset, note };
   }
@@ -415,16 +458,28 @@ class RecxStore {
     );
   }
 
-  public appendRawTelemetry(entry: Omit<RawTelemetryLog, 'id'>): RawTelemetryLog {
+  public hasHourlySlot(maHe: string, batDau: string): boolean {
+    const targetMs = Date.parse(batDau);
+    return this.state.hourly_records.some((r) => {
+      if (r.ma_he !== maHe || r.record_type !== 'goc') return false;
+      if (r.bat_dau === batDau) return true;
+      const existingMs = Date.parse(r.bat_dau);
+      return Number.isFinite(targetMs) && Number.isFinite(existingMs) && existingMs === targetMs;
+    });
+  }
+
+  public async appendRawTelemetry(entry: Omit<RawTelemetryLog, 'id'>): Promise<RawTelemetryLog> {
     const nextId =
       this.state.raw_telemetry_logs.length > 0
         ? Math.max(...this.state.raw_telemetry_logs.map((r) => r.id)) + 1
         : 1;
     const saved: RawTelemetryLog = { id: nextId, ...entry };
     this.state.raw_telemetry_logs.unshift(saved);
-    if (this.state.raw_telemetry_logs.length > 300) {
-      this.state.raw_telemetry_logs = this.state.raw_telemetry_logs.slice(0, 300);
+    if (this.state.raw_telemetry_logs.length > 200) {
+      this.state.raw_telemetry_logs = this.state.raw_telemetry_logs.slice(0, 200);
     }
+
+    const dbTasks: PromiseLike<unknown>[] = [];
 
     if (entry.verification_status === 'accepted') {
       const dev = this.getDevice(entry.dev_id);
@@ -434,33 +489,40 @@ class RecxStore {
         }
         dev.last_seen_at = entry.server_received_at;
         if (this.supabase) {
-          void this.supabase
-            .from('devices')
-            .update({ last_seq: dev.last_seq, last_seen_at: dev.last_seen_at })
-            .eq('dev_id', dev.dev_id);
+          dbTasks.push(
+            this.supabase
+              .from('devices')
+              .update({ last_seq: dev.last_seq, last_seen_at: dev.last_seen_at })
+              .eq('dev_id', dev.dev_id)
+          );
         }
       }
     }
 
-    this.persistLocal();
-
     if (this.supabase) {
-      void this.supabase.from('raw_telemetry_logs').insert({
-        site_id: saved.site_id,
-        dev_id: saved.dev_id,
-        seq: saved.seq,
-        device_ts: saved.ts,
-        server_received_at: saved.server_received_at,
-        imp_kwh: saved.imp_kwh,
-        exp_kwh: saved.exp_kwh,
-        power_w: saved.power_w,
-        backfill: saved.backfill,
-        signature_b64: saved.signature_b64,
-        verification_status: saved.verification_status,
-        reject_reason: saved.reject_reason,
-        clock_drift_sec: saved.clock_drift_sec,
-        canonical_payload: saved.canonical_payload,
-      });
+      dbTasks.push(
+        this.supabase.from('raw_telemetry_logs').insert({
+          site_id: saved.site_id,
+          dev_id: saved.dev_id,
+          seq: saved.seq,
+          device_ts: saved.ts,
+          server_received_at: saved.server_received_at,
+          imp_kwh: saved.imp_kwh,
+          exp_kwh: saved.exp_kwh,
+          power_w: saved.power_w,
+          backfill: saved.backfill,
+          signature_b64: saved.signature_b64,
+          verification_status: saved.verification_status,
+          reject_reason: saved.reject_reason,
+          physical_check_status: saved.physical_check_status,
+          physical_check_note: saved.physical_check_note,
+          clock_drift_sec: saved.clock_drift_sec,
+          canonical_payload: saved.canonical_payload,
+        })
+      );
+      await Promise.all(dbTasks);
+    } else {
+      this.persistLocal();
     }
 
     this.emit('telemetry', saved);
@@ -495,29 +557,34 @@ class RecxStore {
     this.persistLocal();
 
     if (this.supabase) {
-      await this.supabase.from('hourly_records').insert({
-        chain_index: record.chain_index,
-        ma_he: record.ma_he,
-        bat_dau: record.bat_dau,
-        ket_thuc: record.ket_thuc,
-        tong_phat_kwh: record.tong_phat_kwh,
-        ban_luoi_kwh: record.ban_luoi_kwh,
-        mua_luoi_kwh: record.mua_luoi_kwh,
-        tu_dung_kwh: record.tu_dung_kwh,
-        giam_sat_ban_luoi_kwh: record.giam_sat_ban_luoi_kwh,
-        nguon_tong_phat: record.nguon_tong_phat,
-        nguon_ban_luoi: record.nguon_ban_luoi,
-        muc_du_lieu: record.muc_du_lieu,
-        trang_thai: record.trang_thai,
-        lech_nguon_pct: record.lech_nguon_pct,
-        flag_reasons: record.flag_reasons,
-        record_type: record.record_type,
-        ref_record_id: record.ref_record_id,
-        adjustment_reason: record.adjustment_reason,
-        evidence_note: record.evidence_note,
-        prev_hash: record.prev_hash,
-        record_hash: record.record_hash,
-      });
+      const { data } = await this.supabase
+        .from('hourly_records')
+        .insert({
+          chain_index: record.chain_index,
+          ma_he: record.ma_he,
+          bat_dau: record.bat_dau,
+          ket_thuc: record.ket_thuc,
+          tong_phat_kwh: record.tong_phat_kwh,
+          ban_luoi_kwh: record.ban_luoi_kwh,
+          mua_luoi_kwh: record.mua_luoi_kwh,
+          tu_dung_kwh: record.tu_dung_kwh,
+          giam_sat_ban_luoi_kwh: record.giam_sat_ban_luoi_kwh,
+          nguon_tong_phat: record.nguon_tong_phat,
+          nguon_ban_luoi: record.nguon_ban_luoi,
+          muc_du_lieu: record.muc_du_lieu,
+          trang_thai: record.trang_thai,
+          lech_nguon_pct: record.lech_nguon_pct,
+          flag_reasons: record.flag_reasons,
+          record_type: record.record_type,
+          ref_record_id: record.ref_record_id,
+          adjustment_reason: record.adjustment_reason,
+          evidence_note: record.evidence_note,
+          prev_hash: record.prev_hash,
+          record_hash: record.record_hash,
+        })
+        .select('id')
+        .maybeSingle();
+      if (data?.id) record.id = Number(data.id);
     }
 
     this.emit('hourly_record', record);
@@ -556,9 +623,9 @@ class RecxStore {
     return this.appendHourlyCore(core);
   }
 
-  public simulateTamperRecord(chainIndex: number, deltaKwh = 25): HourlyRecord {
+  public async simulateTamperRecord(chainIndex: number, deltaKwh = 25): Promise<HourlyRecord> {
     if (this.state.tampered_simulation.active) {
-      this.restoreTamperedSimulation();
+      await this.restoreTamperedSimulation();
     }
     const target = this.state.hourly_records.find((r) => r.chain_index === chainIndex);
     if (!target) throw new Error(`Không tìm thấy bản ghi #${chainIndex}`);
@@ -570,11 +637,12 @@ class RecxStore {
     };
     target.tu_dung_kwh = Number(((target.tu_dung_kwh ?? 0) + deltaKwh).toFixed(3));
     this.persistLocal();
+    await this.saveRuntimeKey('tampered_simulation', this.state.tampered_simulation);
     this.emit('tamper_simulated', { chain_index: chainIndex, deltaKwh });
     return target;
   }
 
-  public restoreTamperedSimulation(): boolean {
+  public async restoreTamperedSimulation(): Promise<boolean> {
     const sim = this.state.tampered_simulation;
     if (!sim.active || sim.tampered_chain_index === null) return false;
     const target = this.state.hourly_records.find(
@@ -589,6 +657,7 @@ class RecxStore {
       original_tu_dung_kwh: null,
     };
     this.persistLocal();
+    await this.saveRuntimeKey('tampered_simulation', this.state.tampered_simulation);
     this.emit('tamper_restored', { restored: true });
     return true;
   }
@@ -603,14 +672,15 @@ class RecxStore {
       this.state.hash_anchors.length > 0
         ? Math.max(...this.state.hash_anchors.map((a) => a.id)) + 1
         : 1;
+    const now = new Date();
     const anchor: HashAnchor = {
       id: nextId,
       ma_he: this.state.site.ma_he,
       anchor_type: anchorType,
       period_label:
         anchorType === 'hourly_external'
-          ? `Chốt mã băm giờ (${new Date().toLocaleTimeString('vi-VN')})`
-          : `Email tổng hợp cuối ngày (${new Date().toLocaleDateString('vi-VN')})`,
+          ? `Chốt mã băm giờ (${formatVnTime(now)} UTC+7)`
+          : `Email tổng hợp cuối ngày (${formatVnDate(now)})`,
       chain_index_from: first?.chain_index ?? 0,
       chain_index_to: last?.chain_index ?? 0,
       head_hash: last?.record_hash ?? GENESIS_HASH,
@@ -618,7 +688,7 @@ class RecxStore {
         anchorType === 'hourly_external'
           ? ['anchor-webhook@recxchange-audit.vn']
           : ['esg@nhamay-a.vn', 'dangky@irec-partner.vn'],
-      sent_at: new Date().toISOString(),
+      sent_at: now.toISOString(),
     };
     this.state.hash_anchors.unshift(anchor);
     this.persistLocal();
@@ -665,13 +735,13 @@ class RecxStore {
     return this.state.audit_links.find((l) => l.token === token && l.is_active);
   }
 
-  public logAccess(
+  public async logAccess(
     actor_role: string,
     actor_name: string,
     action: string,
     target: string,
     metadata: Record<string, unknown> = {}
-  ): AccessAuditLog {
+  ): Promise<AccessAuditLog> {
     const nextId =
       this.state.access_audit_logs.length > 0
         ? Math.max(...this.state.access_audit_logs.map((l) => l.id)) + 1
@@ -691,7 +761,7 @@ class RecxStore {
     }
     this.persistLocal();
     if (this.supabase) {
-      void this.supabase.from('access_audit_logs').insert({
+      await this.supabase.from('access_audit_logs').insert({
         actor_role,
         actor_name,
         action,
@@ -717,7 +787,6 @@ class RecxStore {
     this.persistLocal();
 
     if (this.supabase) {
-      // Lưu bền vững lên Supabase nếu bảng monthly_bills đã được tạo
       await this.supabase.from('monthly_bills').upsert({
         ma_he: this.state.site.ma_he,
         ky_chot: bill.ky_chot,
@@ -735,19 +804,21 @@ class RecxStore {
     return bill;
   }
 
-  public updateDemoMode(patch: Partial<Omit<StoreSnapshot['demo_mode'], 'points'>>) {
+  public async updateDemoMode(patch: Partial<Omit<StoreSnapshot['demo_mode'], 'points'>>) {
     this.state.demo_mode = { ...this.state.demo_mode, ...patch };
     this.persistLocal();
+    await this.saveRuntimeKey('demo_mode', this.state.demo_mode);
     this.emit('demo_mode', this.state.demo_mode);
     return this.state.demo_mode;
   }
 
-  public pushDemoPoint(point: DemoPoint) {
+  public async pushDemoPoint(point: DemoPoint) {
     this.state.demo_mode.points.push(point);
-    if (this.state.demo_mode.points.length > 40) {
-      this.state.demo_mode.points = this.state.demo_mode.points.slice(-40);
+    if (this.state.demo_mode.points.length > 30) {
+      this.state.demo_mode.points = this.state.demo_mode.points.slice(-30);
     }
     this.persistLocal();
+    await this.saveRuntimeKey('demo_mode', this.state.demo_mode);
     this.emit('demo_point', point);
   }
 }

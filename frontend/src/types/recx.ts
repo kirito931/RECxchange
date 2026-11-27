@@ -8,6 +8,7 @@ export type NavTab =
   | 'dossier';
 
 export interface AuthSession {
+  token: string;
   email: string;
   full_name: string;
   organization: string;
@@ -165,7 +166,7 @@ export interface DemoModeState {
 }
 
 export interface DashboardPayload {
-  storage_mode: 'supabase_hybrid' | 'local_demo';
+  storage_mode: 'supabase_pg' | 'supabase_hybrid' | 'local_demo';
   mqtt: {
     status: 'unconfigured' | 'connecting' | 'connected' | 'error';
     broker_configured: boolean;

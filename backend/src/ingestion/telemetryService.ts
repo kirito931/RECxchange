@@ -23,10 +23,10 @@ export interface IngestionOutcome {
   demo_point?: DemoPoint;
 }
 
-export function processIncomingTelemetry(
+export async function processIncomingTelemetry(
   rawInput: unknown,
   transport: 'mqtt_tls' | 'http_post' | 'simulator'
-): IngestionOutcome {
+): Promise<IngestionOutcome> {
   const parsed = TelemetryPacketSchema.safeParse(rawInput);
   if (!parsed.success) {
     throw new Error(
@@ -54,7 +54,7 @@ export function processIncomingTelemetry(
 
   const device = store.getDevice(packet.dev_id);
   if (!device) {
-    const log = store.appendRawTelemetry({
+    const log = await store.appendRawTelemetry({
       ...fields,
       server_received_at: serverReceivedAt,
       signature_b64: packet.sig,
@@ -72,7 +72,7 @@ export function processIncomingTelemetry(
   // Xác minh chữ ký ECDSA P-256
   const sigResult = verifyTelemetrySignature(fields, packet.sig, device.public_key_pem);
   if (!sigResult.valid) {
-    const log = store.appendRawTelemetry({
+    const log = await store.appendRawTelemetry({
       ...fields,
       server_received_at: serverReceivedAt,
       signature_b64: packet.sig,
@@ -89,7 +89,7 @@ export function processIncomingTelemetry(
 
   // Chống trùng lặp & chống phát lại (Replay Attack)
   if (store.hasAcceptedSeq(packet.dev_id, packet.seq)) {
-    const log = store.appendRawTelemetry({
+    const log = await store.appendRawTelemetry({
       ...fields,
       server_received_at: serverReceivedAt,
       signature_b64: packet.sig,
@@ -105,7 +105,7 @@ export function processIncomingTelemetry(
   }
 
   if (!packet.backfill && packet.seq <= device.last_seq) {
-    const log = store.appendRawTelemetry({
+    const log = await store.appendRawTelemetry({
       ...fields,
       server_received_at: serverReceivedAt,
       signature_b64: packet.sig,
@@ -120,7 +120,7 @@ export function processIncomingTelemetry(
     return { accepted: false, log, clock_drift_warning: false };
   }
 
-  // Kiểm tra vật lý gói tin tức thời (đặc biệt cho kịch bản phát ngược > sản lượng Inverter)
+  // Kiểm tra vật lý gói tin tức thời
   const snap = store.getSnapshot();
   const demo = snap.demo_mode;
   let physical_check_status: 'ok' | 'flagged' = 'ok';
@@ -160,7 +160,7 @@ export function processIncomingTelemetry(
     physical_check_note = `Vượt ngưỡng công suất tối đa (${snap.site.cong_suat_kwp} kWp)`;
   }
 
-  const log = store.appendRawTelemetry({
+  const log = await store.appendRawTelemetry({
     ...fields,
     server_received_at: serverReceivedAt,
     signature_b64: packet.sig,
@@ -174,7 +174,7 @@ export function processIncomingTelemetry(
   });
 
   if (demo_point) {
-    store.pushDemoPoint(demo_point);
+    await store.pushDemoPoint(demo_point);
   }
 
   const clock_drift_warning = !packet.backfill && clockDriftSec > env.CLOCK_DRIFT_WARN_SEC;

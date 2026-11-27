@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { formatHourRange, formatNum, statusMeta } from '../lib/format';
+import { formatDateVn, formatHourRange, formatNum, statusMeta } from '../lib/format';
 import { openPrintableDossierPdf } from '../lib/pdfExport';
 import type { AuditLink, ChainVerificationResult, DossierReport, HashAnchor } from '../types/recx';
 
@@ -63,27 +63,28 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
   const isBlocked = dossier.export_blocked || !chain_integrity.valid;
 
   return (
-    <div className="min-h-screen bg-[#F9FAF4]">
-      <div className="bg-[#265018] text-white px-6 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#1B3C10]">
-        <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-[#F9FAF4] overflow-x-hidden">
+      <div className="bg-[#265018] text-white px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#1B3C10]">
+        <div className="flex items-center gap-3 min-w-0">
           <img
             src="/greenfarm-logo.jpg"
             alt="GreenFarm"
-            className="w-9 h-9 rounded-full bg-white border border-[#8BB861]"
+            className="w-9 h-9 rounded-full bg-white border border-[#8BB861] shrink-0"
           />
-          <div>
-            <div className="text-[17px] font-bold">
+          <div className="min-w-0">
+            <div className="text-[16px] sm:text-[17px] font-bold truncate">
               REC<span className="text-[#F2A922]">x</span>change · Cổng Kiểm toán Chỉ đọc
             </div>
-            <div className="text-[11px] text-[#B8D49E]">{audit_link.label}</div>
+            <div className="text-[11px] text-[#B8D49E] truncate">{audit_link.label}</div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-[#1B3A10] border border-[#4E803A] rounded-[3px]">
             <Lock className="w-3 h-3 text-[#F2A922]" /> CHỈ ĐỌC (READ-ONLY)
           </span>
           <button
+            type="button"
             disabled={isBlocked}
             onClick={() => openPrintableDossierPdf(dossier)}
             className={`px-3 py-1.5 text-[12px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 ${
@@ -97,7 +98,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
           </button>
           {!isBlocked && (
             <a
-              href={api.exportCsvUrl}
+              href={api.getExportCsvUrl(token)}
               className="px-3 py-1.5 text-[12px] font-semibold bg-white text-[#2A581B] rounded-[4px] inline-flex items-center gap-1.5"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" /> Tải CSV
@@ -106,7 +107,21 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
         </div>
       </div>
 
-      <main className="max-w-6xl mx-auto p-6 space-y-5">
+      <main className="max-w-6xl mx-auto p-4 sm:p-6 space-y-5">
+        {/* Khung công bố bắt buộc: Mức dữ liệu, Mức xác minh & Không phải chứng chỉ */}
+        <div className="bg-white border border-[#CFDABC] border-l-[4px] border-l-[#2A581B] rounded-[4px] p-4 text-[12.5px] space-y-1">
+          <div>
+            <strong>Mức dữ liệu:</strong> {dossier.metadata_disclosure.muc_du_lieu}
+          </div>
+          <div>
+            <strong>Mức xác minh:</strong> {dossier.metadata_disclosure.muc_xac_minh}
+          </div>
+          <div className="text-[#945804] font-semibold">
+            Lưu ý định vị: Đây là bộ hồ sơ bằng chứng đo lường &amp; đối chiếu sản lượng — KHÔNG phải
+            chứng chỉ I-REC. RECxchange không tự cấp hay xác nhận chứng chỉ.
+          </div>
+        </div>
+
         <div
           className={`border rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-3 ${
             chain_integrity.valid
@@ -116,9 +131,9 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
         >
           <div className="flex items-center gap-2.5">
             {chain_integrity.valid ? (
-              <ShieldCheck className="w-5 h-5" />
+              <ShieldCheck className="w-5 h-5 shrink-0" />
             ) : (
-              <ShieldAlert className="w-5 h-5" />
+              <ShieldAlert className="w-5 h-5 shrink-0" />
             )}
             <div className="text-[13px] font-semibold">
               {chain_integrity.valid
@@ -126,12 +141,12 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                 : `CẢNH BÁO: Chuỗi mã băm phát hiện can thiệp tại bản ghi #${chain_integrity.broken_indices.join(', #')} — Đã khóa xuất hồ sơ`}
             </div>
           </div>
-          <div className="font-mono text-[11px]">
+          <div className="font-mono text-[11px] break-all">
             Head Hash: {chain_integrity.head_hash?.slice(0, 24)}…
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
             <div className="text-[11px] uppercase text-[#556250]">Cơ sở phát điện</div>
             <div className="text-[16px] font-bold text-[#1D251A] mt-1">{dossier.site.ten_nha_may}</div>
@@ -160,13 +175,14 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
         </div>
 
         <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
-          <div className="px-5 py-3 border-b border-[#CFDABC] text-[14px] font-bold text-[#1D251A]">
+          <div className="px-4 sm:px-5 py-3 border-b border-[#CFDABC] text-[14px] font-bold text-[#1D251A]">
             Bằng chứng sản lượng theo giờ (Chỉ đọc · Không bao gồm phần bán lên lưới trong hồ sơ)
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-[12px] border-collapse">
               <thead>
                 <tr className="bg-[#2A581B] text-white text-[11px] uppercase">
+                  <th className="py-2 px-3 text-left">Ngày</th>
                   <th className="py-2 px-3 text-left">Khung giờ</th>
                   <th className="py-2 px-3 text-right">Tổng phát (kWh)</th>
                   <th className="py-2 px-3 text-right">Bán lưới EVN</th>
@@ -181,7 +197,12 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                   const st = statusMeta(r.trang_thai);
                   return (
                     <tr key={r.id}>
-                      <td className="py-2 px-3 font-mono">{formatHourRange(r.bat_dau, r.ket_thuc)}</td>
+                      <td className="py-2 px-3 font-mono whitespace-nowrap">
+                        {formatDateVn(r.bat_dau)}
+                      </td>
+                      <td className="py-2 px-3 font-mono whitespace-nowrap">
+                        {formatHourRange(r.bat_dau, r.ket_thuc)}
+                      </td>
                       <td className="py-2 px-3 text-right tabular-nums">
                         {formatNum(r.tong_phat_kwh, 1)}
                       </td>
@@ -196,7 +217,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                       </td>
                       <td className="py-2 px-3">
                         <span
-                          className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-[3px] border ${st.badgeClass}`}
+                          className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-[3px] border whitespace-nowrap ${st.badgeClass}`}
                         >
                           {st.label}
                         </span>

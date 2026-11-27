@@ -1,4 +1,4 @@
-import { Download, Lock, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Download, Lock, Menu, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { ROLE_META } from '../lib/format';
 import type { DashboardPayload, UserRole } from '../types/recx';
 
@@ -8,6 +8,7 @@ interface HeaderBarProps {
   sseConnected: boolean;
   onExportDossier: () => void;
   onRefresh: () => void;
+  onOpenMobileMenu: () => void;
   loading: boolean;
 }
 
@@ -17,80 +18,89 @@ export function HeaderBar({
   sseConnected,
   onExportDossier,
   onRefresh,
+  onOpenMobileMenu,
   loading,
 }: HeaderBarProps) {
   const { site, chain_integrity, demo_mode } = dashboard;
   const exportBlocked = !chain_integrity.valid;
 
   return (
-    <header className="no-print sticky top-0 z-20 bg-white border-b border-[#CFDABC] px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <h1 className="text-[19px] font-bold tracking-tight text-[#1D251A]">
-            {site.ten_nha_may} · Hệ áp mái {site.cong_suat_kwp} kWp
-          </h1>
-          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-[3px] bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC]">
-            {site.ma_he}
-          </span>
-          {demo_mode.enabled && (
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[3px] bg-[#FEF6E4] text-[#9E6005] border border-[#E59A1A] flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#E59A1A] animate-pulse" />
-              DEMO BẬT ĐÈN (5s)
+    <header className="no-print sticky top-0 z-20 bg-white border-b border-[#CFDABC] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-start gap-2.5 min-w-0">
+        <button
+          type="button"
+          onClick={onOpenMobileMenu}
+          className="lg:hidden mt-0.5 p-2 bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#CFDABC] rounded-[4px] cursor-pointer shrink-0"
+          aria-label="Mở menu điều hướng"
+        >
+          <Menu className="w-4 h-4" />
+        </button>
+
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-[16px] sm:text-[18.5px] font-bold tracking-tight text-[#1D251A]">
+              {site.ten_nha_may} · {site.cong_suat_kwp} kWp
+            </h1>
+            <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-[3px] bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC]">
+              {site.ma_he}
             </span>
-          )}
-          <span
-            className={`text-[11px] font-medium px-2 py-0.5 rounded-[3px] border inline-flex items-center gap-1 ${
-              chain_integrity.valid
-                ? 'bg-[#EEF4E4] text-[#2A581B] border-[#B8D496]'
-                : 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
-            }`}
-          >
-            {chain_integrity.valid ? (
-              <>
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Chuỗi SHA-256: Đạt chuẩn
-              </>
-            ) : (
-              <>
-                <ShieldAlert className="w-3.5 h-3.5" />
-                CẢNH BÁO: Chuỗi bị can thiệp (#{chain_integrity.broken_indices.join(', #')})
-              </>
+            {demo_mode.enabled && (
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-[3px] bg-[#FEF6E4] text-[#9E6005] border border-[#E59A1A] flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E59A1A] animate-pulse" />
+                DEMO 5s
+              </span>
             )}
-          </span>
+            <span
+              className={`text-[11px] font-medium px-2 py-0.5 rounded-[3px] border inline-flex items-center gap-1 ${
+                chain_integrity.valid
+                  ? 'bg-[#EEF4E4] text-[#2A581B] border-[#B8D496]'
+                  : 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
+              }`}
+            >
+              {chain_integrity.valid ? (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  SHA-256: Đạt chuẩn
+                </>
+              ) : (
+                <>
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  Chuỗi lỗi (#{chain_integrity.broken_indices.join(', #')})
+                </>
+              )}
+            </span>
+          </div>
+          <p className="text-[11.5px] sm:text-[12px] text-[#556250] mt-0.5 truncate">
+            Nguồn: IoT, Inverter ({site.hang_inverter}), Công tơ EVN ({site.so_hieu_cong_to})
+            <span className="hidden sm:inline">
+              <span className="mx-1.5 text-[#B9C8A5]">|</span>
+              Vai trò: <strong className="text-[#2A581B]">{ROLE_META[role].short}</strong>
+              <span className="mx-1.5 text-[#B9C8A5]">|</span>
+              <span className="font-mono text-[11px]">
+                {sseConnected ? 'Trực tuyến' : 'Đang đồng bộ'}
+              </span>
+            </span>
+          </p>
         </div>
-        <p className="text-[12.5px] text-[#556250] mt-0.5">
-          Ngày 15/01/2027 · Nguồn: bộ giám sát IoT, inverter ({site.hang_inverter}), công tơ điện lực ({site.so_hieu_cong_to})
-          <span className="mx-2 text-[#B9C8A5]">|</span>
-          <span>
-            Vai trò: <strong className="text-[#2A581B]">{ROLE_META[role].short}</strong>
-          </span>
-          <span className="mx-2 text-[#B9C8A5]">|</span>
-          <span className="font-mono text-[11.5px]">
-            {sseConnected ? 'Trực tuyến' : 'Đang đồng bộ'}
-          </span>
-        </p>
       </div>
 
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2 shrink-0">
         <button
+          type="button"
           onClick={onRefresh}
           disabled={loading}
-          title="Tải lại số liệu từ cơ sở dữ liệu"
-          className="px-3 py-2 text-[12.5px] font-medium bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          title="Tải lại số liệu từ Supabase"
+          className="px-2.5 sm:px-3 py-2 text-[12px] font-medium bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Làm mới
+          <span className="hidden sm:inline">Làm mới</span>
         </button>
 
         <button
+          type="button"
           onClick={onExportDossier}
           disabled={exportBlocked}
-          title={
-            exportBlocked
-              ? 'Đang khóa xuất hồ sơ do phát hiện can thiệp chuỗi mã băm SHA-256'
-              : 'Xuất Hồ sơ điện sạch (PDF)'
-          }
-          className={`px-4 py-2 text-[13px] font-semibold rounded-[4px] inline-flex items-center gap-2 border transition-colors ${
+          className={`px-3 sm:px-4 py-2 text-[12.5px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 border transition-colors ${
             exportBlocked
               ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C] cursor-not-allowed'
               : 'bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] border-[#C8820E] cursor-pointer'
@@ -98,13 +108,13 @@ export function HeaderBar({
         >
           {exportBlocked ? (
             <>
-              <Lock className="w-4 h-4" />
-              Khóa xuất · Chuỗi lỗi
+              <Lock className="w-3.5 h-3.5" />
+              <span>Khóa xuất</span>
             </>
           ) : (
             <>
-              <Download className="w-4 h-4" />
-              Xuất hồ sơ điện sạch
+              <Download className="w-3.5 h-3.5" />
+              <span>Xuất hồ sơ</span>
             </>
           )}
         </button>

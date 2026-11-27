@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { Sidebar } from './components/Sidebar';
 import { api } from './lib/api';
-import { clearSession, loadSession, saveSession } from './lib/auth';
+import { clearSession, loadSession } from './lib/auth';
 import { openPrintableDossierPdf } from './lib/pdfExport';
 import { AuditReadOnlyPage } from './pages/AuditReadOnlyPage';
 import { DossierReportPage } from './pages/DossierReportPage';
@@ -41,13 +41,13 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // 1. Cổng kiểm toán chỉ đọc (/audit/:token) — không yêu cầu đăng nhập
+  // 1. Cổng kiểm toán chỉ đọc (/audit/:token)
   const auditMatch = pathname.match(/^\/audit\/([^/]+)/);
   if (auditMatch) {
     return <AuditReadOnlyPage token={decodeURIComponent(auditMatch[1])} />;
   }
 
-  // 2. Trang Đăng nhập (/login)
+  // 2. Trang Đăng nhập (/login) — chọn vai trò nằm hoàn toàn bên trong đây
   if (pathname === '/login') {
     return (
       <LoginPage
@@ -61,7 +61,7 @@ export default function App() {
     );
   }
 
-  // 3. Trang Dashboard (/dashboard) — bắt buộc đi qua Login
+  // 3. Trang Dashboard (/dashboard) — bắt buộc có phiên đã ký số
   if (pathname.startsWith('/dashboard')) {
     if (!session) {
       return (
@@ -79,65 +79,61 @@ export default function App() {
     return (
       <MainPlatformApp
         session={session}
-        onUpdateSession={(updated) => {
-          saveSession(updated);
-          setSession(updated);
-        }}
         onLogout={() => {
+          const prevRole = session.role;
           clearSession();
           setSession(null);
-          navigate('/login?role=' + session.role);
+          setPendingRole(prevRole);
+          navigate('/login');
         }}
       />
     );
   }
 
-  // 4. Mặc định (/) -> Landing Page với phân luồng 4 vai trò -> Login -> Dashboard
-  return (
-    <LandingPage
-      onGoToLogin={(role) => {
-        const targetRole = role || 'nha_may';
-        setPendingRole(targetRole);
-        navigate(`/login?role=${targetRole}`);
-      }}
-    />
-  );
+  // 4. Mặc định (/) -> Landing Page
+  return <LandingPage onGoToLogin={() => navigate('/login')} />;
 }
 
 interface MainPlatformAppProps {
   session: AuthSession;
-  onUpdateSession: (s: AuthSession) => void;
   onLogout: () => void;
 }
 
-function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformAppProps) {
+function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
-  const [role, setRole] = useState<UserRole>(session.role);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
 
+  const role: UserRole = session.role;
+
   const notify = useCallback((msg: string, tone: 'ok' | 'err' = 'ok') => {
     setToast({ msg, tone });
     window.setTimeout(() => {
       setToast((curr) => (curr?.msg === msg ? null : curr));
-    }, 5000);
+    }, 5500);
   }, []);
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api.getDashboard(role);
+      const data = await api.getDashboard();
       setDashboard(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không kết nối được máy chủ RECxchange API.');
+      const msg = err instanceof Error ? err.message : 'Không kết nối được máy chủ RECxchange API.';
+      if (msg.includes('Phiên đăng nhập')) {
+        onLogout();
+        return;
+      }
+      setError(msg);
     } finally {
       setLoading(false);
     }
-  }, [role]);
+  }, [onLogout]);
 
   useEffect(() => {
     void fetchDashboard();
@@ -148,10 +144,7 @@ function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformApp
       window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     if (!isLocal) {
       setSseConnected(true);
-      const timer = window.setInterval(() => {
-        void fetchDashboard();
-      }, 10000);
-      return () => window.clearInterval(timer);
+      return;
     }
 
     const es = new EventSource(api.streamUrl);
@@ -164,7 +157,7 @@ function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformApp
           void fetchDashboard();
         }
       } catch {
-        // ignore ping
+        // ignore
       }
     };
     return () => es.close();
@@ -179,7 +172,7 @@ function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformApp
       return;
     }
     try {
-      const dossier = await api.getDossier(role, true, 'pdf');
+      const dossier = await api.getDossier(true, 'pdf');
       openPrintableDossierPdf(dossier);
       void fetchDashboard();
       notify('Đã xuất Hồ sơ điện sạch (PDF sẵn sàng in & lưu).');
@@ -189,19 +182,16 @@ function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformApp
   }
 
   return (
-    <div className="min-h-screen flex bg-[#F9FAF4] text-[#1D251A]">
+    <div className="min-h-screen w-full overflow-x-hidden flex bg-[#F9FAF4] text-[#1D251A]">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         role={role}
-        onChangeRole={(r) => {
-          setRole(r);
-          onUpdateSession({ ...session, role: r });
-          notify(`Đã chuyển vai trò truy cập sang: ${r}`);
-        }}
         dashboard={dashboard}
         session={session}
         onLogout={onLogout}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -212,13 +202,14 @@ function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformApp
             sseConnected={sseConnected}
             onExportDossier={handleQuickExport}
             onRefresh={() => void fetchDashboard()}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
             loading={loading}
           />
         )}
 
         {toast && (
           <div
-            className={`no-print mx-6 mt-4 px-4 py-2.5 text-[12.5px] font-medium rounded-[4px] border flex items-center justify-between ${
+            className={`no-print mx-4 sm:mx-6 mt-4 px-4 py-2.5 text-[12.5px] font-medium rounded-[4px] border flex items-center justify-between gap-3 ${
               toast.tone === 'err'
                 ? 'bg-[#FDF0EF] border-[#E4A19C] text-[#A8271E]'
                 : 'bg-[#EEF4E4] border-[#B8D496] text-[#2A581B]'
@@ -226,15 +217,16 @@ function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformApp
           >
             <span>{toast.msg}</span>
             <button
+              type="button"
               onClick={() => setToast(null)}
-              className="text-[11px] font-bold ml-4 cursor-pointer opacity-70 hover:opacity-100"
+              className="text-[11px] font-bold shrink-0 cursor-pointer opacity-70 hover:opacity-100"
             >
               ĐÓNG
             </button>
           </div>
         )}
 
-        <main className="flex-1 p-6">
+        <main className="flex-1 p-4 sm:p-6 min-w-0">
           {error && !dashboard ? (
             <div className="bg-white border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-6 max-w-xl">
               <h2 className="text-[15px] font-bold text-[#A8271E]">
@@ -242,6 +234,7 @@ function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformApp
               </h2>
               <p className="mt-1.5 text-[13px] text-[#556250]">{error}</p>
               <button
+                type="button"
                 onClick={() => void fetchDashboard()}
                 className="mt-3 px-4 py-2 text-[12.5px] font-semibold bg-[#2A581B] text-white rounded-[4px] cursor-pointer"
               >
@@ -253,7 +246,7 @@ function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformApp
           ) : (
             <>
               {activeTab === 'overview' && (
-                <OverviewPage dashboard={dashboard} onNavigate={setActiveTab} />
+                <OverviewPage dashboard={dashboard} role={role} onNavigate={setActiveTab} />
               )}
               {activeTab === 'hourly' && (
                 <HourlyOutputPage

@@ -8,11 +8,26 @@ export function formatNum(n: number | null | undefined, maxDecimals = 1): string
   });
 }
 
+export function formatDateVn(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  try {
+    return new Date(iso).toLocaleDateString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  } catch {
+    return iso;
+  }
+}
+
 export function formatHourLabel(iso: string): string {
   const m = iso.match(/T(\d{2}):/);
   if (m) return `${Number(m[1])}h`;
   const d = new Date(iso);
-  return `${d.getHours()}h`;
+  return `${(d.getUTCHours() + 7) % 24}h`;
 }
 
 export function formatHourRange(startIso: string, endIso: string): string {
@@ -24,7 +39,13 @@ export function formatHourRange(startIso: string, endIso: string): string {
 export function formatTimeShort(iso: string): string {
   try {
     const d = new Date(iso);
-    return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return d.toLocaleTimeString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
   } catch {
     return iso;
   }
@@ -76,19 +97,19 @@ export const ROLE_META: Record<
   don_vi_dang_ky: {
     label: 'Đơn vị đăng ký I-REC',
     short: 'Đơn vị ĐK',
-    desc: 'Xem hồ sơ I-REC chuẩn hóa, kiểm tra chuỗi băm & tạo link kiểm toán',
+    desc: 'Xem hồ sơ I-REC chuẩn hóa, kiểm tra chuỗi băm & tạo đường dẫn kiểm toán',
     canEdit: false,
   },
   kiem_toan_vien: {
     label: 'Kiểm toán viên / Nhãn hàng',
     short: 'Chỉ đọc',
-    desc: 'Quyền chỉ đọc (Read-only), kiểm toán chuỗi SHA-256 & tải báo cáo',
+    desc: 'Quyền chỉ đọc tuyệt đối, kiểm toán chuỗi SHA-256 & tải báo cáo',
     canEdit: false,
   },
   quan_tri: {
     label: 'Quản trị hệ thống',
     short: 'Quản trị',
-    desc: 'Toàn quyền cấu hình ngưỡng 5%, chế độ Demo & bài thử 20–10–10',
+    desc: 'Toàn quyền cấu hình ngưỡng, bài thử chống sửa 20–10–10 & quản trị',
     canEdit: true,
   },
 };

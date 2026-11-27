@@ -129,10 +129,19 @@ async function main() {
   }
 
   if (mode === 'demo-bulb') {
-    // Bật Demo Mode (Inverter giả lập = 500W)
+    // Đăng nhập lấy Bearer token Quản trị để bật Demo Mode
+    const loginRes = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@recxchange.vn', password: 'recxchange2026' }),
+    });
+    const loginData = await loginRes.json();
     await fetch(`${API_BASE}/demo/config`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-recx-role': 'quan_tri' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${loginData.token}`,
+      },
       body: JSON.stringify({ enabled: true, mock_inverter_w: 500, interval_sec: 5 }),
     });
 
