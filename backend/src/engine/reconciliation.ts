@@ -32,7 +32,6 @@ export interface HourlyReconciliationInput {
 }
 
 function extractVnHour(isoTimestamp: string): number {
-  // Hỗ trợ cả định dạng có +07:00 hoặc Z (quy đổi về UTC+7)
   const matchOffset = isoTimestamp.match(/T(\d{2}):\d{2}.*\+07:00$/);
   if (matchOffset) return Number(matchOffset[1]);
   const d = new Date(isoTimestamp);
@@ -47,12 +46,19 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function fmtVi(n: number, maxDecimals = 1): string {
+  return n.toLocaleString('vi-VN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDecimals,
+  });
+}
+
 /**
  * Bộ máy đối chiếu 4 bước theo Slide B4b:
  * 1. Đủ dữ liệu (thiếu -> gắn cờ "thiếu", không nội suy/ước tính)
  * 2. Hợp lý về vật lý (ban đêm = 0, không vượt công suất lắp đặt, bán lưới <= tổng phát)
  * 3. Khớp giữa các nguồn (so sánh bán lưới của công tơ vs bộ giám sát IoT, ngưỡng mặc định 5%)
- * 4. Khớp với hóa đơn cuối tháng (hàm reconcileMonthlyBill riêng)
+ * 4. Khớp với biên bản chốt chỉ số điện lực cuối kỳ (mục tiêu < 2%)
  */
 export function reconcileHourlyRecord(
   input: HourlyReconciliationInput,
@@ -98,7 +104,7 @@ export function reconcileHourlyRecord(
   const tongPhat = Number(input.tong_phat_kwh);
   const banLuoi = Number(input.ban_luoi_kwh);
 
-  // Bước 2: Hợp lý về vật lý (chỉ áp dụng kiểm tra giờ mặt trời mọc/lặn và công suất giờ với mức 'gio')
+  // Bước 2: Hợp lý về vật lý
   if (tongPhat < 0 || banLuoi < 0) {
     flag_reasons.push('Số liệu điện năng âm bất thường.');
     trang_thai = 'bat_thuong_vat_ly';
@@ -106,44 +112,40 @@ export function reconcileHourlyRecord(
 
   if (muc_du_lieu === 'gio') {
     const vnHour = extractVnHour(input.bat_dau);
-    // Kiểm tra ban đêm dùng khung giờ mặt trời mọc/lặn tại Việt Nam (trước 5h hoặc từ 19h trở đi)
     if ((vnHour < 5 || vnHour >= 19) && tongPhat > 0.05) {
       flag_reasons.push(
-        `Phát điện ban đêm bất thường (${tongPhat} kWh lúc ${vnHour}:00 UTC+7 ngoài khung giờ có nắng).`
+        `Phát điện ban đêm bất thường (${fmtVi(tongPhat, 1)} kWh lúc ${vnHour}:00 UTC+7 ngoài khung giờ có nắng).`
       );
       trang_thai = 'bat_thuong_vat_ly';
     }
-    // Không vượt công suất lắp đặt (cho phép dung sai thiết bị 15%)
     const maxHourlyKwh = site.cong_suat_kwp * 1.15;
     if (tongPhat > maxHourlyKwh) {
       flag_reasons.push(
-        `Tổng phát ${tongPhat} kWh vượt quá giới hạn công suất hệ thống (${site.cong_suat_kwp} kWp, trần ${round2(maxHourlyKwh)} kWh/giờ).`
+        `Tổng phát ${fmtVi(tongPhat, 1)} kWh vượt quá giới hạn công suất hệ thống (${fmtVi(site.cong_suat_kwp, 0)} kWp, trần ${fmtVi(maxHourlyKwh, 1)} kWh/giờ).`
       );
       trang_thai = 'bat_thuong_vat_ly';
     }
   }
 
-  // Bán lưới không được lớn hơn tổng phát
   if (banLuoi > tongPhat + 0.001) {
     flag_reasons.push(
-      `Sản lượng bán lưới (${banLuoi} kWh) lớn hơn tổng sản lượng phát (${tongPhat} kWh) — vô lý về vật lý.`
+      `Sản lượng bán lưới (${fmtVi(banLuoi, 1)} kWh) lớn hơn tổng sản lượng phát (${fmtVi(tongPhat, 1)} kWh) — vô lý về vật lý.`
     );
     trang_thai = 'bat_thuong_vat_ly';
   }
 
-  // Tính điện tự dùng khi hợp lý vật lý
   if (trang_thai !== 'bat_thuong_vat_ly') {
     tu_dung_kwh = round3(Math.max(0, tongPhat - banLuoi));
   }
 
-  // Bước 3: Khớp giữa các nguồn (Công tơ vs Bộ giám sát IoT tại điểm đấu nối)
+  // Bước 3: Khớp giữa các nguồn (Công tơ EVN vs Bộ giám sát IoT — ngưỡng mặc định 5% theo giờ)
   if (input.giam_sat_ban_luoi_kwh !== null && input.giam_sat_ban_luoi_kwh !== undefined) {
     const iotExport = Number(input.giam_sat_ban_luoi_kwh);
     const denom = Math.max(banLuoi, 0.5);
     lech_nguon_pct = round2((Math.abs(iotExport - banLuoi) / denom) * 100);
     if (lech_nguon_pct > site.nguong_lech_pct) {
       flag_reasons.push(
-        `Số liệu bộ giám sát IoT (${iotExport} kWh) lệch công tơ (${banLuoi} kWh) ${lech_nguon_pct}% — vượt ngưỡng ${site.nguong_lech_pct}%, cần giải trình.`
+        `Số liệu bộ giám sát IoT (${fmtVi(iotExport, 1)} kWh) lệch công tơ (${fmtVi(banLuoi, 1)} kWh) ${fmtVi(lech_nguon_pct, 1)}% — vượt ngưỡng theo giờ ${fmtVi(site.nguong_lech_pct, 1)}%, cần giải trình.`
       );
       if (trang_thai === 'dat') {
         trang_thai = 'co_lech_nguon';
@@ -174,10 +176,6 @@ export function reconcileHourlyRecord(
   };
 }
 
-/**
- * Lấy danh sách bản ghi hiệu lực mới nhất cho từng khung giờ
- * (Nếu có bản ghi 'dieu_chinh' nối tiếp, lấy trạng thái điều chỉnh trong khi bản gốc vẫn bất biến trong kho)
- */
 export function getEffectiveHourlyRecords(records: HourlyRecord[]): HourlyRecord[] {
   const bySlot = new Map<string, HourlyRecord>();
   const sorted = [...records].sort((a, b) => a.chain_index - b.chain_index);
@@ -188,7 +186,7 @@ export function getEffectiveHourlyRecords(records: HourlyRecord[]): HourlyRecord
 }
 
 /**
- * Bước 4: Đối chiếu với biên bản chốt chỉ số điện lực cuối tháng (Tiêu chí TRL 4: lệch < 2%)
+ * Bước 4: Đối chiếu với biên bản chốt chỉ số điện lực cuối kỳ (Tiêu chí TRL 4: lệch tổng bán lưới < 2%)
  */
 export function reconcileMonthlyBill(
   records: HourlyRecord[],
@@ -197,40 +195,53 @@ export function reconcileMonthlyBill(
   kyChot: string
 ): MonthlyBillSummary {
   const effective = getEffectiveHourlyRecords(records);
-  const systemExport = round3(
-    effective.reduce((acc, r) => acc + (r.ban_luoi_kwh ?? 0), 0)
-  );
-  const denom = Math.max(evnExportKwh, 1);
-  const saiLechPct = round2((Math.abs(systemExport - evnExportKwh) / denom) * 100);
-  const dat = saiLechPct < 2.0;
+  const systemExport = round3(effective.reduce((acc, r) => acc + (r.ban_luoi_kwh ?? 0), 0));
+  const systemImport = round3(effective.reduce((acc, r) => acc + (r.mua_luoi_kwh ?? 0), 0));
+  const saiLechExportPct = round2((Math.abs(systemExport - evnExportKwh) / Math.max(evnExportKwh, 1)) * 100);
+  const saiLechImportPct = round2((Math.abs(systemImport - evnImportKwh) / Math.max(evnImportKwh, 1)) * 100);
+  const dat = saiLechExportPct < 2.0;
 
   return {
     ky_chot: kyChot,
     evn_ban_luoi_kwh: round3(evnExportKwh),
     evn_mua_luoi_kwh: round3(evnImportKwh),
     he_thong_ban_luoi_kwh: systemExport,
-    sai_lech_pct: saiLechPct,
+    he_thong_mua_luoi_kwh: systemImport,
+    sai_lech_pct: saiLechExportPct,
+    sai_lech_mua_luoi_pct: saiLechImportPct,
     dat_nguong_2pct: dat,
     ngay_cap_nhat: new Date().toISOString(),
     ghi_chu: dat
-      ? `Khớp biên bản chốt chỉ số điện lực (sai lệch ${saiLechPct}% < 2%).`
-      : `Cảnh báo: Sai lệch tổng bán lưới (${saiLechPct}%) vượt ngưỡng 2% so với biên bản điện lực.`,
+      ? `Khớp biên bản chốt chỉ số điện lực (sai lệch bán lưới ${fmtVi(saiLechExportPct, 2)}% < 2%; sai lệch mua lưới ${fmtVi(saiLechImportPct, 2)}%).`
+      : `Cảnh báo: Sai lệch tổng bán lưới (${fmtVi(saiLechExportPct, 2)}%) vượt ngưỡng 2% so với biên bản điện lực.`,
   };
 }
 
 /**
- * Tổng hợp Hồ sơ I-REC (6 hạng mục Slide B5) & Báo cáo Scope 2 (2 cách tính — 0,681 tCO2/MWh)
+ * Tổng hợp Hồ sơ I-REC (6 hạng mục Slide B5) & Báo cáo Scope 2 chuẩn GHG Protocol:
+ * - BẢO VỆ TOÀN VẸN: Chạy verifyHashChain TRƯỚC khi tính tổng. Nếu chuỗi lỗi -> KHÓA hồ sơ (export_blocked = true) và không cộng số liệu đã bị can thiệp!
+ * - CHUẨN GHG PROTOCOL SCOPE 2:
+ *   + Scope 2 (cả Location-based & Market-based) CHỈ tính trên điện mua từ lưới (purchased electricity).
+ *   + Điện mặt trời tự phát tự dùng tại chỗ (on-site self-consumed) KHÔNG nằm trong Scope 2 (phát thải = 0), được trình bày ở mục riêng kèm chỉ số tham chiếu phát thải lưới tránh được.
  */
 export function buildDossierReport(
   site: Site,
   records: HourlyRecord[],
   anchors: HashAnchor[],
-  monthlyBill: MonthlyBillSummary
+  monthlyBill: MonthlyBillSummary,
+  retiredIrecMwhInput = 0
 ) {
+  const chainCheck = verifyHashChain(records);
+  const exportBlocked = !chainCheck.valid;
+  const blockReason = exportBlocked
+    ? `Hồ sơ bị khóa tự động: phát hiện can thiệp dữ liệu trong chuỗi SHA-256 tại bản ghi #${chainCheck.broken_indices.join(', #')}. Không cho phép tổng hợp hay xuất hồ sơ từ dữ liệu chưa qua kiểm tra toàn vẹn.`
+    : null;
+
   const effective = getEffectiveHourlyRecords(records);
-  const eligible = effective.filter(
-    (r) => r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh'
-  );
+  // Nếu chuỗi hỏng -> KHÔNG ĐƯỢC đưa bất kỳ số liệu bị sửa lén nào vào sản lượng đủ điều kiện của hồ sơ
+  const eligible = chainCheck.valid
+    ? effective.filter((r) => r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh')
+    : [];
   const flagged = effective.filter(
     (r) =>
       r.trang_thai === 'co_lech_nguon' ||
@@ -238,39 +249,62 @@ export function buildDossierReport(
       r.trang_thai === 'bat_thuong_vat_ly'
   );
 
-  const totalGenKwh = round3(effective.reduce((s, r) => s + (r.tong_phat_kwh ?? 0), 0));
-  const totalExportKwh = round3(effective.reduce((s, r) => s + (r.ban_luoi_kwh ?? 0), 0));
-  const totalImportKwh = round3(effective.reduce((s, r) => s + (r.mua_luoi_kwh ?? 0), 0));
-  const eligibleSelfUseKwh = round3(eligible.reduce((s, r) => s + (r.tu_dung_kwh ?? 0), 0));
-  const excludedSelfUseKwh = round3(
-    flagged.reduce((s, r) => s + (r.tu_dung_kwh ?? 0), 0)
-  );
+  const totalGenKwh = chainCheck.valid
+    ? round3(effective.reduce((s, r) => s + (r.tong_phat_kwh ?? 0), 0))
+    : 0;
+  const totalExportKwh = chainCheck.valid
+    ? round3(effective.reduce((s, r) => s + (r.ban_luoi_kwh ?? 0), 0))
+    : 0;
+  const totalImportKwh = chainCheck.valid
+    ? round3(effective.reduce((s, r) => s + (r.mua_luoi_kwh ?? 0), 0))
+    : 0;
+  const eligibleSelfUseKwh = chainCheck.valid
+    ? round3(eligible.reduce((s, r) => s + (r.tu_dung_kwh ?? 0), 0))
+    : 0;
+  const excludedSelfUseKwh = chainCheck.valid
+    ? round3(flagged.reduce((s, r) => s + (r.tu_dung_kwh ?? 0), 0))
+    : 0;
   const totalConsumptionKwh = round3(eligibleSelfUseKwh + totalImportKwh);
+  const selfUseRatioPct =
+    totalConsumptionKwh > 0 ? round2((eligibleSelfUseKwh / totalConsumptionKwh) * 100) : 0;
 
-  // Báo cáo Scope 2 theo GHG Protocol (Hệ số lưới Việt Nam 2024: 0,681 tCO2/MWh)
-  const factor = site.he_so_phat_thai_luoi;
-  const locationBasedTco2 = round3((totalConsumptionKwh / 1000) * factor);
-  // Theo thị trường: điện mặt trời tự phát tự dùng đủ bằng chứng được tính phát thải = 0
-  const marketBasedTco2 = round3((totalImportKwh / 1000) * factor);
-  const avoidedTco2 = round3((eligibleSelfUseKwh / 1000) * factor);
+  // === CHUẨN GHG PROTOCOL SCOPE 2 (CHỈ TÍNH TRÊN ĐIỆN MUA LƯỚI) ===
+  const factor = site.he_so_phat_thai_luoi; // 0.681 tCO2/MWh (2024)
+  const purchasedGridMwh = round3(totalImportKwh / 1000);
+  const retiredIrecMwh = round3(Math.min(Math.max(0, Number(retiredIrecMwhInput) || 0), purchasedGridMwh));
+  const netMarketGridMwh = round3(Math.max(0, purchasedGridMwh - retiredIrecMwh));
+
+  // Location-based Scope 2: toàn bộ điện mua từ lưới × hệ số lưới quốc gia
+  const locationBasedTco2 = round3(purchasedGridMwh * factor);
+  // Market-based Scope 2: (điện mua từ lưới - I-REC đã hủy bù phần mua lưới) × hệ số lưới
+  const marketBasedTco2 = round3(netMarketGridMwh * factor);
+
+  // === MỤC RIÊNG: ĐIỆN MẶT TRỜI TỰ PHÁT TỰ DÙNG TẠI CHỖ (KHÔNG NẰM TRONG SCOPE 2) ===
+  const onSiteSelfUseMwh = round3(eligibleSelfUseKwh / 1000);
+  const referenceAvoidedGridTco2 = round3(onSiteSelfUseMwh * factor);
 
   const hasMonthlyOnly = effective.some((r) => r.muc_du_lieu === 'thang');
   const dataLevelLabel = hasMonthlyOnly
     ? 'Kết hợp theo giờ & mức tháng (không nội suy giờ)'
-    : 'Đo trực tiếp theo giờ (1-hour granularity)';
+    : 'Đo trực tiếp theo giờ (1 giờ/bản ghi)';
 
-  const chainCheck = verifyHashChain(records);
-  const latestAnchor = anchors.length > 0 ? anchors[anchors.length - 1] : null;
+  const latestAnchor = anchors.length > 0 ? anchors[0] : null;
+
+  const statementText = exportBlocked
+    ? `KHÔNG HỢP LỆ — ${blockReason}`
+    : `Trong kỳ báo cáo, ${site.ten_nha_may} tự sản xuất và tiêu thụ tại chỗ ${fmtVi(eligibleSelfUseKwh, 1)} kWh (${fmtVi(onSiteSelfUseMwh, 3)} MWh) điện mặt trời áp mái, đáp ứng ${fmtVi(selfUseRatioPct, 1)}% tổng điện tiêu thụ nhà máy; đồng thời mua ${fmtVi(totalImportKwh, 1)} kWh (${fmtVi(purchasedGridMwh, 3)} MWh) điện từ lưới quốc gia (Scope 2 theo vị trí: ${fmtVi(locationBasedTco2, 3)} tCO₂; theo thị trường: ${fmtVi(marketBasedTco2, 3)} tCO₂). Số liệu đo theo giờ, đối chiếu với công tơ đã kiểm định (${site.so_hieu_cong_to}).`;
 
   return {
     generated_at: new Date().toISOString(),
+    export_blocked: exportBlocked,
+    block_reason: blockReason,
     site,
     metadata_disclosure: {
       muc_du_lieu: dataLevelLabel,
       muc_xac_minh: 'Chưa có bên thứ ba xác minh (sẵn sàng cho đơn vị đăng ký & kiểm toán viên kiểm tra)',
       nguyen_tac_chong_tinh_hai_lan:
-        'Chỉ đưa sản lượng tự dùng đã đối chiếu vào hồ sơ. Toàn bộ phần bán lên lưới được tách riêng và loại khỏi hồ sơ.',
-      tuyen_bo_de_xuat: `Trong kỳ báo cáo, ${site.ten_nha_may} tự sản xuất và tiêu thụ ${eligibleSelfUseKwh.toLocaleString('vi-VN')} kWh (${round3(eligibleSelfUseKwh / 1000)} MWh) điện mặt trời áp mái, chiếm ${totalConsumptionKwh > 0 ? round2((eligibleSelfUseKwh / totalConsumptionKwh) * 100) : 0}% tổng điện tiêu thụ. Số liệu đo theo giờ, đối chiếu với công tơ đã kiểm định (${site.so_hieu_cong_to}).`,
+        'Chỉ đưa sản lượng tự dùng đã đối chiếu và qua kiểm tra toàn vẹn SHA-256 vào hồ sơ. Toàn bộ phần bán lên lưới được tách riêng và loại khỏi hồ sơ.',
+      tuyen_bo_de_xuat: statementText,
     },
     summary: {
       tong_phat_kwh: totalGenKwh,
@@ -279,8 +313,7 @@ export function buildDossierReport(
       tu_dung_du_dieu_kien_kwh: eligibleSelfUseKwh,
       tu_dung_bi_loai_do_co_kwh: excludedSelfUseKwh,
       tong_tieu_thu_nha_may_kwh: totalConsumptionKwh,
-      ty_le_dien_sach_tu_dung_pct:
-        totalConsumptionKwh > 0 ? round2((eligibleSelfUseKwh / totalConsumptionKwh) * 100) : 0,
+      ty_le_dien_sach_tu_dung_pct: selfUseRatioPct,
       so_gio_hop_le: eligible.length,
       so_gio_bi_gan_co: flagged.length,
       tong_so_gio: effective.length,
@@ -288,11 +321,21 @@ export function buildDossierReport(
     scope2: {
       he_so_phat_thai_luoi_tco2_mwh: factor,
       nam_tham_chieu_he_so: 2024,
+      dien_mua_luoi_kwh: totalImportKwh,
+      dien_mua_luoi_mwh: purchasedGridMwh,
+      irec_da_huy_mwh: retiredIrecMwh,
       location_based_tco2: locationBasedTco2,
       market_based_tco2: marketBasedTco2,
-      phat_thai_tranh_duoc_tco2: avoidedTco2,
       chu_thich:
-        'Trình bày song song hai phương pháp theo GHG Protocol Scope 2 Guidance (Tiêu chí chất lượng số 7).',
+        'Theo GHG Protocol Scope 2 Guidance: cả hai phương pháp Theo vị trí và Theo thị trường chỉ tính trên phần điện mua từ lưới. Điện mặt trời tự phát tự dùng tại chỗ có phát thải Scope 2 bằng 0 và được trình bày tách riêng bên dưới.',
+    },
+    on_site_renewable: {
+      tu_dung_hop_le_kwh: eligibleSelfUseKwh,
+      tu_dung_hop_le_mwh: onSiteSelfUseMwh,
+      phat_thai_tai_cho_tco2: 0,
+      tham_chieu_phat_thai_luoi_tranh_duoc_tco2: referenceAvoidedGridTco2,
+      ghi_chu:
+        'Chỉ số tham chiếu (không trừ trực tiếp vào Scope 2): lượng phát thải lưới nhà máy không phải phát sinh nhờ tự sản xuất và tự tiêu thụ điện mặt trời thay vì mua lưới.',
     },
     irec_checklist: [
       {
@@ -300,7 +343,7 @@ export function buildDossierReport(
         giay_to: 'Mẫu đăng ký thiết bị phát điện',
         chu_ky: 'Mỗi 5 năm',
         trang_thai: 'san_sang',
-        chi_tiet: `${site.cong_suat_kwp} kWp · ${site.dia_diem} · Vận hành ${site.ngay_van_hanh} · Công tơ ${site.so_hieu_cong_to} (hạn kiểm định ${site.han_kiem_dinh_cong_to})`,
+        chi_tiet: `${fmtVi(site.cong_suat_kwp, 0)} kWp · ${site.dia_diem} · Vận hành ${site.ngay_van_hanh} · Công tơ ${site.so_hieu_cong_to} (hạn kiểm định ${site.han_kiem_dinh_cong_to})`,
       },
       {
         stt: 2,
@@ -314,21 +357,23 @@ export function buildDossierReport(
         giay_to: 'Xác minh thông tin thiết bị & Phân loại nguồn',
         chu_ky: 'Theo yêu cầu đăng ký',
         trang_thai: 'san_sang',
-        chi_tiet: `Phân loại theo quy tắc I-TRACK (từ 3/2025): "${site.phan_loai_ho_tro === 'khong_duoc_ho_tro' ? 'Không được hỗ trợ' : 'Được hỗ trợ'}". Kèm biên bản nghiệm thu & ảnh hiện trường.`,
+        chi_tiet: `Phân loại cơ sở theo hồ sơ mẫu: "${site.phan_loai_ho_tro === 'khong_duoc_ho_tro' ? 'Không được hỗ trợ (cần đối chiếu lại biểu mẫu I-TRACK trước khi nộp)' : 'Được hỗ trợ'}". Kèm biên bản nghiệm thu & ảnh hiện trường.`,
       },
       {
         stt: 4,
         giay_to: 'Mẫu yêu cầu chuẩn bị hồ sơ theo kỳ',
         chu_ky: 'Mỗi kỳ (hàng quý)',
-        trang_thai: 'san_sang',
-        chi_tiet: `Sản lượng tự dùng đã đối chiếu đủ điều kiện: ${eligibleSelfUseKwh} kWh (loại trừ ${flagged.length} giờ bị gắn cờ chưa giải trình).`,
+        trang_thai: exportBlocked ? 'can_kiem_tra' : 'san_sang',
+        chi_tiet: exportBlocked
+          ? 'Đang bị khóa vì chuỗi mã băm SHA-256 không toàn vẹn.'
+          : `Sản lượng tự dùng đã đối chiếu đủ điều kiện: ${fmtVi(eligibleSelfUseKwh, 1)} kWh (loại trừ ${flagged.length} giờ bị gắn cờ chưa giải trình).`,
       },
       {
         stt: 5,
         giay_to: 'Bằng chứng sản lượng & Chuỗi mã băm',
         chu_ky: 'Mỗi kỳ',
         trang_thai: chainCheck.valid ? 'san_sang' : 'can_kiem_tra',
-        chi_tiet: `Chuỗi SHA-256 ${chainCheck.valid ? 'ĐẠT TOÀN VẸN' : 'PHÁT HIỆN LỖI'} (${chainCheck.total_checked} bản ghi) · Head hash: ${chainCheck.head_hash?.slice(0, 16) ?? 'N/A'}...`,
+        chi_tiet: `Chuỗi SHA-256 ${chainCheck.valid ? 'ĐẠT TOÀN VẸN' : `PHÁT HIỆN CAN THIỆP (#${chainCheck.broken_indices.join(', #')})`} (${chainCheck.total_checked} bản ghi) · Head hash: ${chainCheck.head_hash?.slice(0, 16) ?? 'N/A'}…`,
       },
       {
         stt: 6,
@@ -342,6 +387,7 @@ export function buildDossierReport(
     monthly_bill: monthlyBill,
     integrity: {
       chain_valid: chainCheck.valid,
+      broken_indices: chainCheck.broken_indices,
       total_chain_records: chainCheck.total_checked,
       head_hash: chainCheck.head_hash,
       latest_anchor: latestAnchor,
@@ -351,13 +397,9 @@ export function buildDossierReport(
 }
 
 /**
- * Bài thử chống sửa 20–10–10 theo Slide 7 (Tiêu chí kỹ thuật TRL 4):
- * - 20 bản ghi bị sửa lén ngẫu nhiên sau khi lưu -> phải phát hiện 20/20
- * - 10 bản ghi giả mạo chữ ký ECDSA hoặc phát lại (replay seq) -> phải từ chối 10/10
- * - 10 giờ số liệu vô lý (phát ban đêm, vượt công suất, bán lưới > tổng phát, lệch nguồn > 5%) -> phải gắn cờ 10/10
+ * Bài thử chống sửa 20–10–10 theo Slide 7 (Tiêu chí kỹ thuật TRL 4)
  */
 export function runAntiTamper201010Test(site: Site): AntiTamper201010Result {
-  // 1. Tạo chuỗi sạch gồm 24 bản ghi để chạy 20 tình huống sửa lén độc lập
   const baseChain: HourlyRecord[] = [];
   let prev = GENESIS_HASH;
   for (let i = 0; i < 24; i++) {
@@ -391,12 +433,11 @@ export function runAntiTamper201010Test(site: Site): AntiTamper201010Result {
     prev = record_hash;
   }
 
-  // Test 20 vụ sửa lén ngẫu nhiên (đổi 0.01 kWh hoặc đổi trạng thái ở 20 vị trí khác nhau)
   const tamperSamples: AntiTamper201010Result['tamper_20']['samples'] = [];
   let tamperPassed = 0;
   for (let t = 0; t < 20; t++) {
     const cloned: HourlyRecord[] = baseChain.map((r) => ({ ...r, flag_reasons: [...r.flag_reasons] }));
-    const targetIdx = t; // 0..19
+    const targetIdx = t;
     if (t % 2 === 0) {
       cloned[targetIdx].tu_dung_kwh = Number(((cloned[targetIdx].tu_dung_kwh ?? 0) + 0.01).toFixed(3));
     } else {
@@ -416,18 +457,17 @@ export function runAntiTamper201010Test(site: Site): AntiTamper201010Result {
     });
   }
 
-  // Test 10 vụ giả mạo chữ ký (5) & phát lại seq (5)
   const { publicKeyPem, privateKeyPem } = generateDeviceKeyPair();
   const attackerKeys = generateDeviceKeyPair();
   const forgedSamples: AntiTamper201010Result['forged_replay_10']['samples'] = [];
   let forgedPassed = 0;
-  let lastAcceptedSeq = 100;
+  const lastAcceptedSeq = 100;
 
   for (let f = 0; f < 10; f++) {
     const packet: TelemetryDataFields = {
       site_id: site.ma_he,
       dev_id: 'GW01',
-      seq: f < 5 ? lastAcceptedSeq + f + 1 : lastAcceptedSeq - (f - 5), // 5 replay seq <= 100
+      seq: f < 5 ? lastAcceptedSeq + f + 1 : lastAcceptedSeq - (f - 5),
       ts: '2027-01-15T07:02:00Z',
       imp_kwh: 120.5 + f,
       exp_kwh: 14.2,
@@ -440,14 +480,12 @@ export function runAntiTamper201010Test(site: Site): AntiTamper201010Result {
     let attackType = '';
 
     if (f < 3) {
-      // Ký bằng khóa giả của kẻ tấn công
       attackType = 'Giả mạo khóa riêng ECDSA';
       const { sig } = signTelemetry(packet, attackerKeys.privateKeyPem);
       const check = verifyTelemetrySignature(packet, sig, publicKeyPem);
       rejected = !check.valid;
       reason = 'Chữ ký thiết bị không khớp khóa công khai đã đăng ký';
     } else if (f < 5) {
-      // Sửa nội dung sau khi ký hợp lệ
       attackType = 'Sửa gói tin trên đường truyền';
       const { sig } = signTelemetry(packet, privateKeyPem);
       const altered = { ...packet, exp_kwh: 0.01 };
@@ -455,7 +493,6 @@ export function runAntiTamper201010Test(site: Site): AntiTamper201010Result {
       rejected = !check.valid;
       reason = 'Nội dung gói tin bị thay đổi so với chữ ký SHA-256/ECDSA';
     } else {
-      // Phát lại gói tin seq cũ (Replay attack)
       attackType = 'Tấn công phát lại (Replay seq)';
       const { sig } = signTelemetry(packet, privateKeyPem);
       const check = verifyTelemetrySignature(packet, sig, publicKeyPem);
@@ -473,7 +510,6 @@ export function runAntiTamper201010Test(site: Site): AntiTamper201010Result {
     });
   }
 
-  // Test 10 giờ số liệu vô lý (3 phát ban đêm, 2 vượt công suất, 3 bán lưới > tổng phát, 2 lệch nguồn > 5%)
   const anomalyInputs: Array<{ type: string; input: HourlyReconciliationInput }> = [
     { type: 'Phát ban đêm (22h)', input: { ma_he: site.ma_he, bat_dau: '2027-01-15T22:00:00+07:00', ket_thuc: '2027-01-15T23:00:00+07:00', tong_phat_kwh: 18.5, ban_luoi_kwh: 2.0, mua_luoi_kwh: 90, giam_sat_ban_luoi_kwh: 2.0, nguon_tong_phat: 'inverter_api', nguon_ban_luoi: 'cong_to' } },
     { type: 'Phát ban đêm (01h)', input: { ma_he: site.ma_he, bat_dau: '2027-01-15T01:00:00+07:00', ket_thuc: '2027-01-15T02:00:00+07:00', tong_phat_kwh: 12.1, ban_luoi_kwh: 0.0, mua_luoi_kwh: 75, giam_sat_ban_luoi_kwh: 0.0, nguon_tong_phat: 'inverter_api', nguon_ban_luoi: 'cong_to' } },

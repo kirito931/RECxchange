@@ -44,7 +44,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
             href="/"
             className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#2A581B] hover:underline"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Quay về bảng điều khiển chính
+            <ArrowLeft className="w-3.5 h-3.5" /> Quay về trang chủ RECxchange
           </a>
         </div>
       </div>
@@ -54,16 +54,16 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
   if (!data) {
     return (
       <div className="min-h-screen bg-[#F9FAF4] flex items-center justify-center text-[13px] text-[#556250]">
-        Đang tải cổng kiểm toán chỉ đọc & xác minh chuỗi mã băm SHA-256...
+        Đang tải cổng kiểm toán chỉ đọc &amp; xác minh chuỗi mã băm SHA-256...
       </div>
     );
   }
 
   const { dossier, chain_integrity, audit_link } = data;
+  const isBlocked = dossier.export_blocked || !chain_integrity.valid;
 
   return (
     <div className="min-h-screen bg-[#F9FAF4]">
-      {/* Thanh banner chỉ đọc cho kiểm toán viên & nhãn hàng */}
       <div className="bg-[#265018] text-white px-6 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#1B3C10]">
         <div className="flex items-center gap-3">
           <img
@@ -84,17 +84,25 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
             <Lock className="w-3 h-3 text-[#F2A922]" /> CHỈ ĐỌC (READ-ONLY)
           </span>
           <button
+            disabled={isBlocked}
             onClick={() => openPrintableDossierPdf(dossier)}
-            className="px-3 py-1.5 text-[12px] font-semibold bg-[#E59A1A] text-[#1D251A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
+            className={`px-3 py-1.5 text-[12px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 ${
+              isBlocked
+                ? 'bg-[#C8372D] text-white opacity-70 cursor-not-allowed'
+                : 'bg-[#E59A1A] text-[#1D251A] cursor-pointer'
+            }`}
           >
-            <FileText className="w-3.5 h-3.5" /> Xuất PDF
+            {isBlocked ? <Lock className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}
+            Xuất PDF
           </button>
-          <a
-            href={api.exportCsvUrl}
-            className="px-3 py-1.5 text-[12px] font-semibold bg-white text-[#2A581B] rounded-[4px] inline-flex items-center gap-1.5"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Tải CSV
-          </a>
+          {!isBlocked && (
+            <a
+              href={api.exportCsvUrl}
+              className="px-3 py-1.5 text-[12px] font-semibold bg-white text-[#2A581B] rounded-[4px] inline-flex items-center gap-1.5"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" /> Tải CSV
+            </a>
+          )}
         </div>
       </div>
 
@@ -115,7 +123,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
             <div className="text-[13px] font-semibold">
               {chain_integrity.valid
                 ? `Xác minh chuỗi mã băm SHA-256: ĐẠT CHUẨN (${chain_integrity.total_checked} bản ghi liên kết liên tục)`
-                : `CẢNH BÁO: Chuỗi mã băm phát hiện sửa đổi tại bản ghi #${chain_integrity.broken_indices.join(', #')}`}
+                : `CẢNH BÁO: Chuỗi mã băm phát hiện can thiệp tại bản ghi #${chain_integrity.broken_indices.join(', #')} — Đã khóa xuất hồ sơ`}
             </div>
           </div>
           <div className="font-mono text-[11px]">
@@ -128,23 +136,23 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
             <div className="text-[11px] uppercase text-[#556250]">Cơ sở phát điện</div>
             <div className="text-[16px] font-bold text-[#1D251A] mt-1">{dossier.site.ten_nha_may}</div>
             <div className="text-[11.5px] text-[#556250]">
-              {dossier.site.cong_suat_kwp} kWp · Công tơ {dossier.site.so_hieu_cong_to}
+              {formatNum(dossier.site.cong_suat_kwp, 0)} kWp · Công tơ {dossier.site.so_hieu_cong_to}
             </div>
           </div>
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
-            <div className="text-[11px] uppercase text-[#556250]">Điện tự dùng đủ điều kiện</div>
+            <div className="text-[11px] uppercase text-[#556250]">Tự dùng tại chỗ (ngoài Scope 2)</div>
             <div className="text-[22px] font-bold text-[#2A581B] tabular-nums mt-1">
-              {formatNum(dossier.summary.tu_dung_du_dieu_kien_kwh, 1)} kWh
+              {formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1)} kWh
             </div>
           </div>
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
-            <div className="text-[11px] uppercase text-[#556250]">Scope 2 · Theo vị trí</div>
+            <div className="text-[11px] uppercase text-[#556250]">Scope 2 · Theo vị trí (mua lưới)</div>
             <div className="text-[22px] font-bold text-[#1D251A] tabular-nums mt-1">
               {formatNum(dossier.scope2.location_based_tco2, 3)} tCO₂
             </div>
           </div>
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
-            <div className="text-[11px] uppercase text-[#556250]">Scope 2 · Theo thị trường</div>
+            <div className="text-[11px] uppercase text-[#556250]">Scope 2 · Theo thị trường (mua lưới)</div>
             <div className="text-[22px] font-bold text-[#2A581B] tabular-nums mt-1">
               {formatNum(dossier.scope2.market_based_tco2, 3)} tCO₂
             </div>
@@ -174,14 +182,22 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                   return (
                     <tr key={r.id}>
                       <td className="py-2 px-3 font-mono">{formatHourRange(r.bat_dau, r.ket_thuc)}</td>
-                      <td className="py-2 px-3 text-right tabular-nums">{formatNum(r.tong_phat_kwh, 1)}</td>
-                      <td className="py-2 px-3 text-right tabular-nums">{formatNum(r.ban_luoi_kwh, 1)}</td>
-                      <td className="py-2 px-3 text-right tabular-nums">{formatNum(r.giam_sat_ban_luoi_kwh, 1)}</td>
+                      <td className="py-2 px-3 text-right tabular-nums">
+                        {formatNum(r.tong_phat_kwh, 1)}
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums">
+                        {formatNum(r.ban_luoi_kwh, 1)}
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums">
+                        {formatNum(r.giam_sat_ban_luoi_kwh, 1)}
+                      </td>
                       <td className="py-2 px-3 text-right tabular-nums font-bold text-[#2A581B]">
                         {formatNum(r.tu_dung_kwh, 1)}
                       </td>
                       <td className="py-2 px-3">
-                        <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-[3px] border ${st.badgeClass}`}>
+                        <span
+                          className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-[3px] border ${st.badgeClass}`}
+                        >
                           {st.label}
                         </span>
                       </td>

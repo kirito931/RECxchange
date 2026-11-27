@@ -39,7 +39,6 @@ function requireWriteRole(req: Request, res: Response, allowed: UserRole[]): boo
   return true;
 }
 
-// 1. Trạng thái hệ thống & kết nối (Supabase / MQTT / Thiết bị)
 apiRouter.get('/health', (_req, res) => {
   const snap = store.getSnapshot();
   res.json({
@@ -52,8 +51,9 @@ apiRouter.get('/health', (_req, res) => {
   });
 });
 
-// 2. Dữ liệu tổng hợp cho Dashboard (Tổng quan, Sản lượng theo giờ, Đối chiếu, Chống sửa)
-apiRouter.get('/dashboard', (_req, res) => {
+// Luôn đọc tươi từ Supabase khi tải Dashboard để phát hiện sửa trực tiếp trong DB
+apiRouter.get('/dashboard', async (_req, res) => {
+  await store.ensureInitialized(true);
   const snap = store.getSnapshot();
   const effective = getEffectiveHourlyRecords(snap.hourly_records);
   const chainCheck = verifyHashChain(snap.hourly_records);
@@ -61,12 +61,14 @@ apiRouter.get('/dashboard', (_req, res) => {
   const totalDayGen = Number(
     effective.reduce((sum, r) => sum + (r.tong_phat_kwh ?? 0), 0).toFixed(1)
   );
-  const totalDaySelfUse = Number(
-    effective
-      .filter((r) => r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh')
-      .reduce((sum, r) => sum + (r.tu_dung_kwh ?? 0), 0)
-      .toFixed(1)
-  );
+  const totalDaySelfUse = chainCheck.valid
+    ? Number(
+        effective
+          .filter((r) => r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh')
+          .reduce((sum, r) => sum + (r.tu_dung_kwh ?? 0), 0)
+          .toFixed(1)
+      )
+    : 0;
   const matched3Sources = effective.filter(
     (r) =>
       (r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh') &&
@@ -108,7 +110,6 @@ apiRouter.get('/dashboard', (_req, res) => {
   });
 });
 
-// 3. Kênh Realtime SSE (Đẩy ngay gói tin ESP32 / Demo "Bật đèn" lên React Dashboard)
 apiRouter.get('/stream', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -131,7 +132,6 @@ apiRouter.get('/stream', (req, res) => {
   });
 });
 
-// 4. Kênh HTTP POST nhận gói tin từ ESP32-S3 hoặc Simulator (IT-02, IT-03)
 apiRouter.post('/telemetry', (req, res) => {
   try {
     const outcome = processIncomingTelemetry(req.body, 'http_post');
@@ -141,7 +141,6 @@ apiRouter.post('/telemetry', (req, res) => {
   }
 });
 
-// 5. Lấy thông tin thiết bị demo (chỉ dùng cho script simulator cục bộ để ký bằng đúng Private Key đã đăng ký)
 apiRouter.get('/simulator/device-credentials', (_req, res) => {
   const dev = store.getDevice('GW01');
   if (!dev || !dev.private_key_pem_demo) {
@@ -157,7 +156,6 @@ apiRouter.get('/simulator/device-credentials', (_req, res) => {
   });
 });
 
-// 6. Điều khiển Chế độ Demo "Bật đèn thì điện tự dùng tăng" (IT-06) ngay trên Web UI
 apiRouter.post('/demo/config', (req, res) => {
   if (!requireWriteRole(req, res, ['nha_may', 'quan_tri'])) return;
   const schema = z.object({
@@ -201,7 +199,6 @@ apiRouter.post('/demo/simulate-tick', (req, res) => {
     powerW = 200;
     store.updateDemoMode({ bulb_load_w: 200, reverse_export_dpdt: false });
   } else if (scenario === 'over_export_flag') {
-    // Bơm số phát ngược lưới lớn hơn Inverter (VD -650W so với Inverter 500W)
     powerW = -(invW + 150);
     store.updateDemoMode({ reverse_export_dpdt: true });
   } else if (demo.reverse_export_dpdt) {
@@ -226,22 +223,20 @@ apiRouter.post('/demo/simulate-tick', (req, res) => {
   res.json(outcome);
 });
 
-// 7. Cập nhật ngưỡng lệch IoT vs Công tơ (mặc định 5%)
-apiRouter.patch('/site/threshold', (req, res) => {
+apiRouter.patch('/site/threshold', async (req, res) => {
   if (!requireWriteRole(req, res, ['quan_tri'])) return;
   const val = Number(req.body?.nguong_lech_pct);
   if (!Number.isFinite(val) || val < 0.5 || val > 25) {
     res.status(400).json({ error: 'Ngưỡng lệch phải nằm trong khoảng 0,5% – 25%' });
     return;
   }
-  const site = store.updateSiteThreshold(val);
+  const site = await store.updateSiteThreshold(val);
   const actor = getActor(req);
-  store.logAccess(actor.role, actor.name, 'update_threshold', `Ngưỡng lệch -> ${val}%`);
+  store.logAccess(actor.role, actor.name, 'update_threshold', `Ngưỡng lệch theo giờ -> ${val}%`);
   res.json(site);
 });
 
-// 8. Nhập dữ liệu đối chiếu theo giờ hoặc import CSV số liệu EVN (Điểm C)
-apiRouter.post('/reconciliation/import-csv', (req, res) => {
+apiRouter.post('/reconciliation/import-csv', async (req, res) => {
   if (!requireWriteRole(req, res, ['nha_may', 'quan_tri'])) return;
   const csvText = String(req.body?.csv || '').trim();
   const mucDuLieu = req.body?.muc_du_lieu === 'thang' ? 'thang' : 'gio';
@@ -269,7 +264,7 @@ apiRouter.post('/reconciliation/import-csv', (req, res) => {
     };
     const batDau = cols[idx('bat_dau')] || cols[0];
     const ketThuc = cols[idx('ket_thuc')] || cols[1] || batDau;
-    const rec = store.appendHourlyFromInput({
+    const rec = await store.appendHourlyFromInput({
       ma_he: site.ma_he,
       bat_dau: batDau,
       ket_thuc: ketThuc,
@@ -290,8 +285,7 @@ apiRouter.post('/reconciliation/import-csv', (req, res) => {
   res.status(201).json({ imported: added.length, records: added });
 });
 
-// 9. Giải trình giờ bị gắn cờ -> Tạo bản ghi điều chỉnh nối tiếp (Append-Only, giữ nguyên bản gốc)
-apiRouter.post('/reconciliation/explain', (req, res) => {
+apiRouter.post('/reconciliation/explain', async (req, res) => {
   if (!requireWriteRole(req, res, ['nha_may', 'quan_tri'])) return;
   const schema = z.object({
     ref_record_id: z.number().int().positive(),
@@ -304,21 +298,25 @@ apiRouter.post('/reconciliation/explain', (req, res) => {
     return;
   }
   try {
-    const rec = store.appendAdjustmentForFlaggedRecord(
+    const rec = await store.appendAdjustmentForFlaggedRecord(
       parsed.data.ref_record_id,
       parsed.data.adjustment_reason,
       parsed.data.evidence_note
     );
     const actor = getActor(req);
-    store.logAccess(actor.role, actor.name, 'explain_flag', `Bản ghi điều chỉnh #${rec.chain_index} cho id=${parsed.data.ref_record_id}`);
+    store.logAccess(
+      actor.role,
+      actor.name,
+      'explain_flag',
+      `Bản ghi điều chỉnh #${rec.chain_index} cho id=${parsed.data.ref_record_id}`
+    );
     res.status(201).json(rec);
   } catch (err) {
     res.status(404).json({ error: err instanceof Error ? err.message : 'Lỗi giải trình' });
   }
 });
 
-// 10. Bước 4: Đối chiếu với biên bản chốt chỉ số điện lực cuối tháng
-apiRouter.post('/reconciliation/monthly-bill', (req, res) => {
+apiRouter.post('/reconciliation/monthly-bill', async (req, res) => {
   if (!requireWriteRole(req, res, ['nha_may', 'quan_tri'])) return;
   const schema = z.object({
     evn_ban_luoi_kwh: z.number().nonnegative(),
@@ -330,20 +328,33 @@ apiRouter.post('/reconciliation/monthly-bill', (req, res) => {
     res.status(400).json({ error: 'Thông số biên bản điện lực không hợp lệ' });
     return;
   }
-  const bill = store.updateMonthlyBill(
+  const bill = await store.updateMonthlyBill(
     parsed.data.evn_ban_luoi_kwh,
     parsed.data.evn_mua_luoi_kwh,
     parsed.data.ky_chot
   );
+  const actor = getActor(req);
+  store.logAccess(
+    actor.role,
+    actor.name,
+    'update_monthly_bill',
+    `Đối chiếu EVN kỳ ${bill.ky_chot} (bán ${bill.evn_ban_luoi_kwh} / mua ${bill.evn_mua_luoi_kwh} kWh)`
+  );
   res.json(bill);
 });
 
-// 11. Kiểm tra chuỗi SHA-256 + Mô phỏng sửa lén + Khôi phục + Chạy bài thử 20-10-10
-apiRouter.get('/ledger/verify', (req, res) => {
+// Luôn đọc tươi từ Supabase trước khi verify chuỗi (hỗ trợ demo sửa thẳng trong Supabase Table Editor!)
+apiRouter.get('/ledger/verify', async (req, res) => {
+  await store.ensureInitialized(true);
   const snap = store.getSnapshot();
   const result = verifyHashChain(snap.hourly_records);
   const actor = getActor(req);
-  store.logAccess(actor.role, actor.name, 'verify_chain', `Kết quả: ${result.valid ? 'ĐẠT' : 'PHÁT HIỆN SỬA LÉN'}`);
+  store.logAccess(
+    actor.role,
+    actor.name,
+    'verify_chain',
+    `Kết quả: ${result.valid ? 'ĐẠT' : `PHÁT HIỆN CAN THIỆP (#${result.broken_indices.join(', #')})`}`
+  );
   res.json(result);
 });
 
@@ -366,10 +377,10 @@ apiRouter.post('/ledger/restore-tamper', (_req, res) => {
   res.json({ restored, verification });
 });
 
-apiRouter.post('/ledger/anchor', (req, res) => {
+apiRouter.post('/ledger/anchor', async (req, res) => {
   if (!requireWriteRole(req, res, ['nha_may', 'quan_tri'])) return;
   const anchorType = req.body?.anchor_type === 'daily_email' ? 'daily_email' : 'hourly_external';
-  const anchor = store.dispatchExternalAnchor(anchorType);
+  const anchor = await store.dispatchExternalAnchor(anchorType);
   res.status(201).json(anchor);
 });
 
@@ -380,24 +391,50 @@ apiRouter.post('/tests/anti-tamper-20-10-10', (req, res) => {
   res.json(result);
 });
 
-// 12. Hồ sơ I-REC & Báo cáo Scope 2 + Xuất CSV
-apiRouter.get('/dossier', (req, res) => {
+// KHÓA CỨNG XUẤT HỒ SƠ KHI CHUỖI SHA-256 BỊ LỖI!
+apiRouter.get('/dossier', async (req, res) => {
+  await store.ensureInitialized(true);
   const snap = store.getSnapshot();
+  const retiredIrecMwh = Number(req.query.retired_irec_mwh || 0);
   const dossier = buildDossierReport(
     snap.site,
     snap.hourly_records,
     snap.hash_anchors,
-    snap.monthly_bill
+    snap.monthly_bill,
+    retiredIrecMwh
   );
-  const actor = getActor(req);
+
   if (req.query.log_export === 'true') {
-    store.logAccess(actor.role, actor.name, 'export_dossier', `Xuất hồ sơ (${req.query.format || 'json'})`);
+    if (dossier.export_blocked) {
+      res.status(409).json({
+        error: dossier.block_reason,
+        export_blocked: true,
+        broken_indices: dossier.integrity.broken_indices,
+      });
+      return;
+    }
+    const actor = getActor(req);
+    store.logAccess(
+      actor.role,
+      actor.name,
+      'export_dossier',
+      `Xuất hồ sơ (${req.query.format || 'json'})`
+    );
   }
   res.json(dossier);
 });
 
-apiRouter.get('/dossier/export-csv', (req, res) => {
+apiRouter.get('/dossier/export-csv', async (req, res) => {
+  await store.ensureInitialized(true);
   const snap = store.getSnapshot();
+  const chainCheck = verifyHashChain(snap.hourly_records);
+  if (!chainCheck.valid) {
+    res.status(409).json({
+      error: `KHÔNG THỂ XUẤT CSV: Chuỗi mã băm SHA-256 bị can thiệp tại bản ghi #${chainCheck.broken_indices.join(', #')}.`,
+    });
+    return;
+  }
+
   const effective = getEffectiveHourlyRecords(snap.hourly_records);
   const headers = [
     'ma_he',
@@ -437,24 +474,32 @@ apiRouter.get('/dossier/export-csv', (req, res) => {
   );
   const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
   const actor = getActor(req);
-  store.logAccess(actor.role, actor.name, 'export_csv', `Xuất bảng sản lượng theo giờ (${effective.length} dòng)`);
+  store.logAccess(
+    actor.role,
+    actor.name,
+    'export_csv',
+    `Xuất bảng sản lượng theo giờ (${effective.length} dòng)`
+  );
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="RECxchange_${snap.site.ma_he}_ho_so_dien_sach.csv"`);
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="RECxchange_${snap.site.ma_he}_ho_so_dien_sach.csv"`
+  );
   res.send(csv);
 });
 
-// 13. Đường dẫn chỉ đọc (Read-Only Audit Link) cho Kiểm toán viên & Nhãn hàng
-apiRouter.post('/audit-links', (req, res) => {
+apiRouter.post('/audit-links', async (req, res) => {
   if (!requireWriteRole(req, res, ['nha_may', 'don_vi_dang_ky', 'quan_tri'])) return;
   const label = String(req.body?.label || 'Đường dẫn chỉ đọc cho kiểm toán viên').trim();
   const days = Number(req.body?.expires_days || 30);
   const actor = getActor(req);
-  const link = store.createAuditLink(label, actor.name, days);
+  const link = await store.createAuditLink(label, actor.name, days);
   store.logAccess(actor.role, actor.name, 'create_audit_link', link.token);
   res.status(201).json(link);
 });
 
-apiRouter.get('/audit/:token', (req, res) => {
+apiRouter.get('/audit/:token', async (req, res) => {
+  await store.ensureInitialized(true);
   const link = store.getAuditLink(req.params.token);
   if (!link) {
     res.status(404).json({ error: 'Đường dẫn kiểm toán không tồn tại hoặc đã hết hạn.' });
@@ -468,20 +513,25 @@ apiRouter.get('/audit/:token', (req, res) => {
     snap.monthly_bill
   );
   const chainCheck = verifyHashChain(snap.hourly_records);
-  store.logAccess('kiem_toan_vien', `Khách truy cập (${link.label})`, 'audit_link_access', link.token);
+  store.logAccess(
+    'kiem_toan_vien',
+    `Khách truy cập (${link.label})`,
+    'audit_link_access',
+    link.token
+  );
   res.json({
     audit_link: link,
     read_only: true,
     dossier,
     chain_integrity: chainCheck,
     hash_anchors: snap.hash_anchors,
-    raw_rejected_count: snap.raw_telemetry_logs.filter((l) => l.verification_status === 'rejected').length,
+    raw_rejected_count: snap.raw_telemetry_logs.filter((l) => l.verification_status === 'rejected')
+      .length,
   });
 });
 
-// 14. Reset dữ liệu demo về trạng thái mẫu chuẩn ban đầu
-apiRouter.post('/admin/reset', (req, res) => {
+apiRouter.post('/admin/reset', async (req, res) => {
   if (!requireWriteRole(req, res, ['quan_tri', 'nha_may'])) return;
-  store.resetToSeed();
-  res.json({ ok: true });
+  const result = await store.resetToSeed();
+  res.json(result);
 });

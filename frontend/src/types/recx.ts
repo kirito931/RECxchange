@@ -7,6 +7,15 @@ export type NavTab =
   | 'tamper'
   | 'dossier';
 
+export interface AuthSession {
+  email: string;
+  full_name: string;
+  organization: string;
+  role: UserRole;
+  auth_mode: 'supabase' | 'demo';
+  logged_in_at: string;
+}
+
 export interface Site {
   ma_he: string;
   ten_nha_may: string;
@@ -74,6 +83,8 @@ export interface RawTelemetryLog {
   signature_b64: string;
   verification_status: 'accepted' | 'rejected';
   reject_reason: string | null;
+  physical_check_status: 'ok' | 'flagged';
+  physical_check_note: string | null;
   clock_drift_sec: number;
   canonical_payload: string;
   transport: 'mqtt_tls' | 'http_post' | 'simulator';
@@ -115,7 +126,9 @@ export interface MonthlyBillSummary {
   evn_ban_luoi_kwh: number;
   evn_mua_luoi_kwh: number;
   he_thong_ban_luoi_kwh: number;
+  he_thong_mua_luoi_kwh: number;
   sai_lech_pct: number;
+  sai_lech_mua_luoi_pct: number;
   dat_nguong_2pct: boolean;
   ngay_cap_nhat: string;
   ghi_chu: string;
@@ -208,6 +221,8 @@ export interface AntiTamper201010Result {
 
 export interface DossierReport {
   generated_at: string;
+  export_blocked: boolean;
+  block_reason: string | null;
   site: Site;
   metadata_disclosure: {
     muc_du_lieu: string;
@@ -230,10 +245,19 @@ export interface DossierReport {
   scope2: {
     he_so_phat_thai_luoi_tco2_mwh: number;
     nam_tham_chieu_he_so: number;
+    dien_mua_luoi_kwh: number;
+    dien_mua_luoi_mwh: number;
+    irec_da_huy_mwh: number;
     location_based_tco2: number;
     market_based_tco2: number;
-    phat_thai_tranh_duoc_tco2: number;
     chu_thich: string;
+  };
+  on_site_renewable: {
+    tu_dung_hop_le_kwh: number;
+    tu_dung_hop_le_mwh: number;
+    phat_thai_tai_cho_tco2: number;
+    tham_chieu_phat_thai_luoi_tranh_duoc_tco2: number;
+    ghi_chu: string;
   };
   irec_checklist: Array<{
     stt: number;
@@ -245,6 +269,7 @@ export interface DossierReport {
   monthly_bill: MonthlyBillSummary;
   integrity: {
     chain_valid: boolean;
+    broken_indices: number[];
     total_chain_records: number;
     head_hash: string | null;
     latest_anchor: HashAnchor | null;

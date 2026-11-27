@@ -30,7 +30,7 @@ export interface Device {
   site_id: string;
   model: string;
   public_key_pem: string;
-  private_key_pem_demo?: string; // Chỉ lưu cục bộ cho thiết bị demo/simulator
+  private_key_pem_demo?: string;
   last_seq: number;
   last_seen_at: string | null;
   firmware_version: string;
@@ -58,6 +58,8 @@ export interface RawTelemetryLog extends TelemetryDataFields {
   signature_b64: string;
   verification_status: 'accepted' | 'rejected';
   reject_reason: string | null;
+  physical_check_status: 'ok' | 'flagged';
+  physical_check_note: string | null;
   clock_drift_sec: number;
   canonical_payload: string;
   transport: 'mqtt_tls' | 'http_post' | 'simulator';
@@ -129,7 +131,9 @@ export interface MonthlyBillSummary {
   evn_ban_luoi_kwh: number;
   evn_mua_luoi_kwh: number;
   he_thong_ban_luoi_kwh: number;
+  he_thong_mua_luoi_kwh: number;
   sai_lech_pct: number;
+  sai_lech_mua_luoi_pct: number;
   dat_nguong_2pct: boolean;
   ngay_cap_nhat: string;
   ghi_chu: string;

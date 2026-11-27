@@ -23,22 +23,15 @@ export interface IngestionOutcome {
   demo_point?: DemoPoint;
 }
 
-/**
- * Pipeline chuẩn hóa xử lý gói tin từ ESP32-S3 (dùng chung cho MQTT TLS và HTTP POST):
- * 1. Validate cấu trúc JSON (IT-02)
- * 2. Tìm khóa công khai ECDSA P-256 của thiết bị
- * 3. Xác minh chữ ký ECDSA P-256 + SHA-256 trên chuỗi Canonical JSON (IT-03)
- * 4. Kiểm tra chống phát lại & trùng lặp theo (dev_id, seq) (IT-04)
- * 5. Kiểm tra lệch đồng hồ RTC vs Server > 60 giây (IT-05)
- * 6. Nếu đang bật Demo Mode ("Bật đèn"): cập nhật E_tự_dùng realtime & kiểm tra bán lưới > Inverter (IT-06)
- */
 export function processIncomingTelemetry(
   rawInput: unknown,
   transport: 'mqtt_tls' | 'http_post' | 'simulator'
 ): IngestionOutcome {
   const parsed = TelemetryPacketSchema.safeParse(rawInput);
   if (!parsed.success) {
-    throw new Error(`Định dạng gói tin không hợp lệ: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
+    throw new Error(
+      `Định dạng gói tin không hợp lệ: ${parsed.error.issues.map((i) => i.message).join('; ')}`
+    );
   }
 
   const packet = parsed.data;
@@ -67,6 +60,8 @@ export function processIncomingTelemetry(
       signature_b64: packet.sig,
       verification_status: 'rejected',
       reject_reason: `Thiết bị chưa được đăng ký khóa công khai (${packet.dev_id}).`,
+      physical_check_status: 'flagged',
+      physical_check_note: 'Từ chối thiết bị chưa đăng ký',
       clock_drift_sec: clockDriftSec,
       canonical_payload: canonicalizeTelemetry(fields),
       transport,
@@ -74,7 +69,7 @@ export function processIncomingTelemetry(
     return { accepted: false, log, clock_drift_warning: false };
   }
 
-  // Bước 3: Xác minh chữ ký ECDSA P-256
+  // Xác minh chữ ký ECDSA P-256
   const sigResult = verifyTelemetrySignature(fields, packet.sig, device.public_key_pem);
   if (!sigResult.valid) {
     const log = store.appendRawTelemetry({
@@ -83,6 +78,8 @@ export function processIncomingTelemetry(
       signature_b64: packet.sig,
       verification_status: 'rejected',
       reject_reason: 'Chữ ký thiết bị không khớp, bản ghi không được ghi vào kho.',
+      physical_check_status: 'flagged',
+      physical_check_note: 'Bỏ qua kiểm tra vật lý do chữ ký ECDSA sai',
       clock_drift_sec: clockDriftSec,
       canonical_payload: sigResult.canonical,
       transport,
@@ -90,7 +87,7 @@ export function processIncomingTelemetry(
     return { accepted: false, log, clock_drift_warning: false };
   }
 
-  // Bước 4: Chống trùng lặp / chống tấn công phát lại (Replay Attack)
+  // Chống trùng lặp & chống phát lại (Replay Attack)
   if (store.hasAcceptedSeq(packet.dev_id, packet.seq)) {
     const log = store.appendRawTelemetry({
       ...fields,
@@ -98,6 +95,8 @@ export function processIncomingTelemetry(
       signature_b64: packet.sig,
       verification_status: 'rejected',
       reject_reason: `Từ chối gói tin trùng lặp / phát lại (dev_id=${packet.dev_id}, seq=${packet.seq} đã tồn tại).`,
+      physical_check_status: 'flagged',
+      physical_check_note: 'Bị chặn bởi quy tắc chống phát lại',
       clock_drift_sec: clockDriftSec,
       canonical_payload: sigResult.canonical,
       transport,
@@ -112,6 +111,8 @@ export function processIncomingTelemetry(
       signature_b64: packet.sig,
       verification_status: 'rejected',
       reject_reason: `Từ chối gói tin phát lại: seq=${packet.seq} nhỏ hơn hoặc bằng last_seq=${device.last_seq}.`,
+      physical_check_status: 'flagged',
+      physical_check_note: 'Bị chặn bởi quy tắc seq tăng dần',
       clock_drift_sec: clockDriftSec,
       canonical_payload: sigResult.canonical,
       transport,
@@ -119,30 +120,28 @@ export function processIncomingTelemetry(
     return { accepted: false, log, clock_drift_warning: false };
   }
 
-  // Bước 5: Lưu bản ghi hợp lệ
-  const log = store.appendRawTelemetry({
-    ...fields,
-    server_received_at: serverReceivedAt,
-    signature_b64: packet.sig,
-    verification_status: 'accepted',
-    reject_reason: null,
-    clock_drift_sec: clockDriftSec,
-    canonical_payload: sigResult.canonical,
-    transport,
-  });
-
-  const clock_drift_warning = !packet.backfill && clockDriftSec > env.CLOCK_DRIFT_WARN_SEC;
-
-  // Bước 6: Nếu đang ở Chế độ Demo "Bật đèn" (IT-06), cập nhật biểu đồ realtime
-  const demo = store.getSnapshot().demo_mode;
+  // Kiểm tra vật lý gói tin tức thời (đặc biệt cho kịch bản phát ngược > sản lượng Inverter)
+  const snap = store.getSnapshot();
+  const demo = snap.demo_mode;
+  let physical_check_status: 'ok' | 'flagged' = 'ok';
+  let physical_check_note = 'Thông số nằm trong ngưỡng vật lý';
   let demo_point: DemoPoint | undefined;
+
   if (demo.enabled) {
     const inverterW = demo.mock_inverter_w;
-    // Quy ước: power_w < 0 hoặc reverse_export_dpdt là phát ngược lên lưới (Export W)
-    const exportW = packet.power_w < 0 ? Math.abs(packet.power_w) : Math.max(0, inverterW - packet.power_w);
+    const exportW =
+      packet.power_w < 0 ? Math.abs(packet.power_w) : Math.max(0, inverterW - packet.power_w);
     const importW = packet.power_w > inverterW ? packet.power_w - inverterW : 0;
     const flagged = exportW > inverterW;
     const selfConsumedW = flagged ? 0 : Math.max(0, Math.round((inverterW - exportW) * 10) / 10);
+
+    if (flagged) {
+      physical_check_status = 'flagged';
+      physical_check_note = `Bất thường vật lý: phát ngược lưới (${Math.round(exportW)} W) vượt sản lượng Inverter (${inverterW} W)`;
+    } else {
+      physical_check_note = `Hợp lệ · Tự dùng ${selfConsumedW} W / Inverter ${inverterW} W`;
+    }
+
     demo_point = {
       ts: serverReceivedAt,
       inverter_w: inverterW,
@@ -151,13 +150,34 @@ export function processIncomingTelemetry(
       self_consumed_w: selfConsumedW,
       flagged,
       flag_reason: flagged
-        ? `Bất thường vật lý: Công suất phát lưới (${Math.round(exportW)}W) vượt sản lượng Inverter (${inverterW}W)!`
+        ? `Bất thường vật lý: Công suất phát lưới (${Math.round(exportW)} W) vượt sản lượng Inverter (${inverterW} W)!`
         : null,
       seq: packet.seq,
       sig_verified: true,
     };
+  } else if (Math.abs(packet.power_w) > snap.site.cong_suat_kwp * 1150) {
+    physical_check_status = 'flagged';
+    physical_check_note = `Vượt ngưỡng công suất tối đa (${snap.site.cong_suat_kwp} kWp)`;
+  }
+
+  const log = store.appendRawTelemetry({
+    ...fields,
+    server_received_at: serverReceivedAt,
+    signature_b64: packet.sig,
+    verification_status: 'accepted',
+    reject_reason: null,
+    physical_check_status,
+    physical_check_note,
+    clock_drift_sec: clockDriftSec,
+    canonical_payload: sigResult.canonical,
+    transport,
+  });
+
+  if (demo_point) {
     store.pushDemoPoint(demo_point);
   }
+
+  const clock_drift_warning = !packet.backfill && clockDriftSec > env.CLOCK_DRIFT_WARN_SEC;
 
   return { accepted: true, log, clock_drift_warning, demo_point };
 }

@@ -1,4 +1,4 @@
-import { Download, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Download, Lock, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { ROLE_META } from '../lib/format';
 import type { DashboardPayload, UserRole } from '../types/recx';
 
@@ -20,9 +20,10 @@ export function HeaderBar({
   loading,
 }: HeaderBarProps) {
   const { site, chain_integrity, demo_mode } = dashboard;
+  const exportBlocked = !chain_integrity.valid;
 
   return (
-    <header className="no-print bg-white border-b border-[#CFDABC] px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+    <header className="no-print sticky top-0 z-20 bg-white border-b border-[#CFDABC] px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
       <div>
         <div className="flex items-center gap-2.5 flex-wrap">
           <h1 className="text-[19px] font-bold tracking-tight text-[#1D251A]">
@@ -52,7 +53,7 @@ export function HeaderBar({
             ) : (
               <>
                 <ShieldAlert className="w-3.5 h-3.5" />
-                CẢNH BÁO: Chuỗi bị sửa lén
+                CẢNH BÁO: Chuỗi bị can thiệp (#{chain_integrity.broken_indices.join(', #')})
               </>
             )}
           </span>
@@ -65,7 +66,7 @@ export function HeaderBar({
           </span>
           <span className="mx-2 text-[#B9C8A5]">|</span>
           <span className="font-mono text-[11.5px]">
-            {sseConnected ? 'Realtime: Trực tuyến' : 'Realtime: Đang nối lại'}
+            {sseConnected ? 'Trực tuyến' : 'Đang đồng bộ'}
           </span>
         </p>
       </div>
@@ -74,18 +75,38 @@ export function HeaderBar({
         <button
           onClick={onRefresh}
           disabled={loading}
-          title="Tải lại số liệu"
+          title="Tải lại số liệu từ cơ sở dữ liệu"
           className="px-3 py-2 text-[12.5px] font-medium bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           Làm mới
         </button>
+
         <button
           onClick={onExportDossier}
-          className="px-4 py-2 text-[13px] font-semibold bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] border border-[#C8820E] rounded-[4px] inline-flex items-center gap-2 cursor-pointer transition-colors"
+          disabled={exportBlocked}
+          title={
+            exportBlocked
+              ? 'Đang khóa xuất hồ sơ do phát hiện can thiệp chuỗi mã băm SHA-256'
+              : 'Xuất Hồ sơ điện sạch (PDF)'
+          }
+          className={`px-4 py-2 text-[13px] font-semibold rounded-[4px] inline-flex items-center gap-2 border transition-colors ${
+            exportBlocked
+              ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C] cursor-not-allowed'
+              : 'bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] border-[#C8820E] cursor-pointer'
+          }`}
         >
-          <Download className="w-4 h-4" />
-          Xuất hồ sơ điện sạch
+          {exportBlocked ? (
+            <>
+              <Lock className="w-4 h-4" />
+              Khóa xuất · Chuỗi lỗi
+            </>
+          ) : (
+            <>
+              <Download className="w-4 h-4" />
+              Xuất hồ sơ điện sạch
+            </>
+          )}
         </button>
       </div>
     </header>

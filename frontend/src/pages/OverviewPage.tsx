@@ -5,6 +5,7 @@ import {
   Cpu,
   FileCheck2,
   Flag,
+  Lock,
   ShieldX,
 } from 'lucide-react';
 import {
@@ -27,7 +28,8 @@ interface OverviewPageProps {
 }
 
 export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
-  const { kpis, effective_hourly, raw_telemetry_logs, hash_anchors, devices, site } = dashboard;
+  const { kpis, effective_hourly, raw_telemetry_logs, hash_anchors, devices, site, chain_integrity } =
+    dashboard;
 
   const chartData = effective_hourly.map((r) => ({
     hour: formatHourLabel(r.bat_dau),
@@ -50,7 +52,24 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
 
   return (
     <div className="space-y-5">
-      {/* Hàng 4 thẻ KPI sắc nét theo đúng bố cục ảnh mẫu */}
+      {/* Banner cảnh báo khẩn nếu chuỗi mã băm đang lỗi */}
+      {!chain_integrity.valid && (
+        <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-[13px] text-[#A8271E]">
+            <strong>CẢNH BÁO TOÀN VẸN DỮ LIỆU:</strong> Phát hiện can thiệp tại bản ghi{' '}
+            <strong>#{chain_integrity.broken_indices.join(', #')}</strong>. Hệ thống đã tự động khóa
+            tính năng tổng hợp và xuất hồ sơ điện sạch.
+          </div>
+          <button
+            onClick={() => onNavigate('tamper')}
+            className="px-3 py-1.5 text-[12px] font-semibold bg-[#C8372D] text-white rounded-[4px] cursor-pointer"
+          >
+            Mở Nhật ký chống sửa
+          </button>
+        </div>
+      )}
+
+      {/* Hàng 4 thẻ KPI sắc nét theo bố cục chuẩn */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#2A581B] rounded-[4px] p-4">
           <div className="text-[12px] font-medium text-[#556250]">Sản lượng trong ngày</div>
@@ -58,8 +77,14 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
             {formatNum(kpis.san_luong_trong_ngay_kwh, 0)}{' '}
             <span className="text-[16px] font-semibold text-[#556250]">kWh</span>
           </div>
-          <div className="mt-2 text-[11.5px] text-[#2A581B] font-medium tabular-nums">
-            Tự dùng đủ điều kiện: {formatNum(kpis.tu_dung_hop_le_kwh, 1)} kWh
+          <div className="mt-2 text-[11.5px] font-medium tabular-nums">
+            {chain_integrity.valid ? (
+              <span className="text-[#2A581B]">
+                Tự dùng đủ điều kiện: {formatNum(kpis.tu_dung_hop_le_kwh, 1)} kWh
+              </span>
+            ) : (
+              <span className="text-[#A8271E]">Đang khóa hồ sơ (chuỗi bị lỗi)</span>
+            )}
           </div>
         </div>
 
@@ -107,7 +132,6 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
 
       {/* Khu vực chính 2 cột: Biểu đồ sản lượng theo giờ (trái) + Cảnh báo & nhật ký (phải) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Cột trái (8/12): Biểu đồ cột sản lượng theo giờ */}
         <section className="xl:col-span-8 bg-white border border-[#CFDABC] rounded-[4px] p-5 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#E5ECD9]">
             <div>
@@ -115,14 +139,15 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
                 Sản lượng điện mặt trời theo giờ (kWh)
               </h2>
               <p className="text-[12px] text-[#556250]">
-                Đối chiếu tự động từng giờ theo chuẩn EnergyTag · Ngưỡng lệch cho phép ≤ {site.nguong_lech_pct}%
+                Đối chiếu tự động từng giờ giữa 3 nguồn độc lập · Ngưỡng lệch theo giờ IoT vs Công tơ ≤{' '}
+                {formatNum(site.nguong_lech_pct, 1)}%
               </p>
             </div>
             <button
               onClick={() => onNavigate('hourly')}
               className="text-[12px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
-              Xem bảng chi tiết & Demo bật đèn
+              Xem bảng chi tiết &amp; Demo bật đèn
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -159,7 +184,7 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
                           <span className="font-semibold">{formatNum(d.tong_phat_kwh, 1)} kWh</span>
                         </div>
                         <div className="flex justify-between gap-4 tabular-nums">
-                          <span className="text-[#C8D9BA]">Tự dùng hợp lệ:</span>
+                          <span className="text-[#C8D9BA]">Tự dùng tại chỗ:</span>
                           <span className="font-semibold text-[#9CE25B]">
                             {formatNum(d.tu_dung_kwh, 1)} kWh
                           </span>
@@ -172,7 +197,8 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
                         </div>
                         {d.flagged && (
                           <div className="pt-1 text-[#F6BE58] font-semibold">
-                            ⚑ Bị gắn cờ: lệch nguồn {formatNum(d.lech_pct, 1)}% (&gt;{site.nguong_lech_pct}%)
+                            ⚑ Bị gắn cờ: lệch nguồn {formatNum(d.lech_pct, 1)}% (&gt;
+                            {formatNum(site.nguong_lech_pct, 1)}%)
                           </div>
                         )}
                       </div>
@@ -181,10 +207,7 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
                 />
                 <Bar dataKey="tong_phat_kwh" radius={[2, 2, 0, 0]} maxBarSize={38}>
                   {chartData.map((entry, idx) => (
-                    <Cell
-                      key={`bar-${idx}`}
-                      fill={entry.flagged ? '#E59A1A' : '#68A82E'}
-                    />
+                    <Cell key={`bar-${idx}`} fill={entry.flagged ? '#E59A1A' : '#68A82E'} />
                   ))}
                   <LabelList
                     dataKey="flagged"
@@ -213,7 +236,6 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
             </ResponsiveContainer>
           </div>
 
-          {/* Chú giải sắc nét bên dưới biểu đồ */}
           <div className="mt-3 pt-3 border-t border-[#E5ECD9] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#556250]">
             <div className="flex items-center gap-5">
               <span className="inline-flex items-center gap-2">
@@ -222,7 +244,7 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
               </span>
               <span className="inline-flex items-center gap-2">
                 <span className="w-3 h-3 bg-[#E59A1A] rounded-[2px] inline-block" />
-                Bị gắn cờ: lệch giữa các nguồn (&gt;{site.nguong_lech_pct}%)
+                Bị gắn cờ: lệch giữa các nguồn (&gt;{formatNum(site.nguong_lech_pct, 1)}%)
               </span>
             </div>
             <span className="font-mono text-[11px] text-[#2A581B]">
@@ -231,15 +253,14 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
           </div>
         </section>
 
-        {/* Cột phải (4/12): Cảnh báo & nhật ký */}
+        {/* Cột phải: Cảnh báo & nhật ký */}
         <section className="xl:col-span-4 bg-white border border-[#CFDABC] rounded-[4px] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="pb-2.5 border-b border-[#E5ECD9] flex items-center justify-between">
-              <h2 className="text-[15px] font-bold text-[#1D251A]">Cảnh báo & nhật ký</h2>
+              <h2 className="text-[15px] font-bold text-[#1D251A]">Cảnh báo &amp; nhật ký</h2>
               <span className="text-[11px] font-mono text-[#556250] uppercase">Realtime</span>
             </div>
 
-            {/* Thẻ đỏ: Bản ghi giả bị từ chối */}
             <div className="bg-[#FDF0EF] border border-[#E7B5B1] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-3.5">
               <div className="flex items-center gap-2 text-[13px] font-bold text-[#A8271E]">
                 <ShieldX className="w-4 h-4 shrink-0" />
@@ -262,7 +283,6 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
               </button>
             </div>
 
-            {/* Thẻ vàng: Giờ bị gắn cờ lệch > 5% */}
             <div className="bg-[#FEF6E4] border border-[#ECCD8A] border-l-[4px] border-l-[#E59A1A] rounded-[4px] p-3.5">
               <div className="flex items-center gap-2 text-[13px] font-bold text-[#945804]">
                 <Flag className="w-4 h-4 shrink-0" />
@@ -272,7 +292,7 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
               </div>
               <p className="mt-1 text-[12px] text-[#5C3B09] leading-relaxed">
                 {flaggedHours.length > 0
-                  ? `Số liệu bộ giám sát IoT lệch công tơ trên ${site.nguong_lech_pct}%, cần giải trình kèm bằng chứng trước khi đưa vào hồ sơ.`
+                  ? `Số liệu bộ giám sát IoT lệch công tơ trên ${formatNum(site.nguong_lech_pct, 1)}%, cần giải trình kèm bằng chứng trước khi đưa vào hồ sơ.`
                   : 'Không còn khung giờ nào chờ giải trình.'}
               </p>
               {flaggedHours.length > 0 && (
@@ -286,40 +306,58 @@ export function OverviewPage({ dashboard, onNavigate }: OverviewPageProps) {
               )}
             </div>
 
-            {/* Thẻ xanh: Hồ sơ sẵn sàng xuất */}
-            <div className="bg-[#EEF4E4] border border-[#C3D8A4] border-l-[4px] border-l-[#2A581B] rounded-[4px] p-3.5">
-              <div className="flex items-center gap-2 text-[13px] font-bold text-[#2A581B]">
-                <FileCheck2 className="w-4 h-4 shrink-0" />
-                Hồ sơ sẵn sàng xuất
+            <div
+              className={`border border-l-[4px] rounded-[4px] p-3.5 ${
+                chain_integrity.valid
+                  ? 'bg-[#EEF4E4] border-[#C3D8A4] border-l-[#2A581B]'
+                  : 'bg-[#FDF0EF] border-[#E7B5B1] border-l-[#C8372D]'
+              }`}
+            >
+              <div
+                className={`flex items-center gap-2 text-[13px] font-bold ${
+                  chain_integrity.valid ? 'text-[#2A581B]' : 'text-[#A8271E]'
+                }`}
+              >
+                {chain_integrity.valid ? (
+                  <>
+                    <FileCheck2 className="w-4 h-4 shrink-0" />
+                    Hồ sơ sẵn sàng xuất
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-4 h-4 shrink-0" />
+                    Hồ sơ đang bị khóa
+                  </>
+                )}
               </div>
               <p className="mt-1 text-[12px] text-[#32452A] leading-relaxed">
-                Ghi rõ <strong>mức dữ liệu</strong> (đo trực tiếp theo giờ) và{' '}
-                <strong>mức xác minh</strong> (chưa có bên thứ ba). Chỉ đưa phần tự dùng đã đối chiếu.
+                {chain_integrity.valid
+                  ? 'Ghi rõ mức dữ liệu (đo trực tiếp theo giờ) và mức xác minh (chưa có bên thứ ba). Chỉ đưa phần tự dùng đã qua kiểm tra SHA-256.'
+                  : 'Chuỗi mã băm SHA-256 phát hiện can thiệp dữ liệu. Không cho phép xuất hồ sơ cho đến khi toàn vẹn được đảm bảo.'}
               </p>
               <button
                 onClick={() => onNavigate('dossier')}
-                className="mt-2 text-[11.5px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                className={`mt-2 text-[11.5px] font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer ${
+                  chain_integrity.valid ? 'text-[#2A581B]' : 'text-[#A8271E]'
+                }`}
               >
-                Xem hồ sơ I-REC & Scope 2
+                Xem hồ sơ I-REC &amp; Scope 2
                 <ArrowRight className="w-3 h-3" />
               </button>
             </div>
           </div>
 
-          {/* Tóm tắt trạng thái Gateway & Xác nhận mã băm ngoài hệ thống */}
           <div className="border-t border-[#E5ECD9] pt-3 space-y-2 text-[11.5px] text-[#556250]">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-medium text-[#1D251A]">
                 <Cpu className="w-3.5 h-3.5 text-[#2A581B]" />
                 Bộ giám sát {mainDevice?.dev_id || 'GW01'}
               </span>
-              <span className="font-mono text-[#2A581B]">
-                seq #{mainDevice?.last_seq ?? 0}
-              </span>
+              <span className="font-mono text-[#2A581B]">seq #{mainDevice?.last_seq ?? 0}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5">
-                {dashboard.chain_integrity.valid ? (
+                {chain_integrity.valid ? (
                   <CheckCircle2 className="w-3.5 h-3.5 text-[#68A82E]" />
                 ) : (
                   <AlertTriangle className="w-3.5 h-3.5 text-[#C8372D]" />

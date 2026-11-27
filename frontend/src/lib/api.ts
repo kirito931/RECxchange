@@ -44,11 +44,18 @@ export const api = {
 
   getDashboard: (role: UserRole) => request<DashboardPayload>('/dashboard', role),
 
-  getDossier: (role: UserRole, logExport = false, format = 'json') =>
-    request<DossierReport>(
-      `/dossier${logExport ? `?log_export=true&format=${encodeURIComponent(format)}` : ''}`,
-      role
-    ),
+  getDossier: (role: UserRole, logExport = false, format = 'json', retiredIrecMwh = 0) => {
+    const params = new URLSearchParams();
+    if (logExport) {
+      params.set('log_export', 'true');
+      params.set('format', format);
+    }
+    if (retiredIrecMwh > 0) {
+      params.set('retired_irec_mwh', String(retiredIrecMwh));
+    }
+    const qs = params.toString();
+    return request<DossierReport>(`/dossier${qs ? `?${qs}` : ''}`, role);
+  },
 
   updateDemoConfig: (role: UserRole, patch: Partial<Omit<DemoModeState, 'points'>>) =>
     request<DemoModeState>('/demo/config', role, {
@@ -143,7 +150,7 @@ export const api = {
   },
 
   resetDemo: (role: UserRole) =>
-    request('/admin/reset', role, {
+    request<{ ok: boolean; supabase_reset: boolean; note: string }>('/admin/reset', role, {
       method: 'POST',
     }),
 };

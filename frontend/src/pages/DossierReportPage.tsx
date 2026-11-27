@@ -1,13 +1,15 @@
 import {
   CheckCircle2,
   Copy,
-  Download,
   ExternalLink,
   FileJson,
   FileSpreadsheet,
   FileText,
   KeyRound,
   Link as LinkIcon,
+  Lock,
+  ShieldAlert,
+  Sun,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
@@ -29,26 +31,56 @@ export function DossierReportPage({
   onNotify,
 }: DossierReportPageProps) {
   const [dossier, setDossier] = useState<DossierReport | null>(null);
-  const [linkLabel, setLinkLabel] = useState('Đường dẫn kiểm toán chỉ đọc — Nhãn hàng / Kiểm toán viên');
+  const [retiredIrecMwh, setRetiredIrecMwh] = useState<string>('0');
+  const [linkLabel, setLinkLabel] = useState(
+    'Đường dẫn kiểm toán chỉ đọc — Nhãn hàng / Kiểm toán viên'
+  );
   const [busy, setBusy] = useState(false);
 
+  const parsedRetired = Math.max(0, Number(retiredIrecMwh) || 0);
+
   useEffect(() => {
-    void api.getDossier(role).then(setDossier).catch(() => {});
-  }, [role, dashboard.all_chain_records.length, dashboard.monthly_bill.ngay_cap_nhat]);
+    void api
+      .getDossier(role, false, 'json', parsedRetired)
+      .then(setDossier)
+      .catch(() => {});
+  }, [
+    role,
+    parsedRetired,
+    dashboard.all_chain_records.length,
+    dashboard.chain_integrity.valid,
+    dashboard.monthly_bill.ngay_cap_nhat,
+  ]);
 
   async function handleExportPdf() {
-    const fresh = await api.getDossier(role, true, 'pdf');
-    setDossier(fresh);
-    openPrintableDossierPdf(fresh);
-    onRefresh();
-    onNotify('Đã mở bản in PDF Hồ sơ điện sạch (đã ghi nhật ký xuất file).');
+    if (!dossier || dossier.export_blocked) {
+      onNotify('Đang khóa xuất PDF vì chuỗi mã băm SHA-256 không toàn vẹn.', 'err');
+      return;
+    }
+    try {
+      const fresh = await api.getDossier(role, true, 'pdf', parsedRetired);
+      setDossier(fresh);
+      openPrintableDossierPdf(fresh);
+      onRefresh();
+      onNotify('Đã mở bản in PDF Hồ sơ điện sạch (đã ghi nhật ký xuất file).');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Không thể xuất PDF', 'err');
+    }
   }
 
   async function handleExportJson() {
-    const fresh = await api.getDossier(role, true, 'json');
-    downloadJson(fresh, `RECxchange_${fresh.site.ma_he}_dossier.json`);
-    onRefresh();
-    onNotify('Đã tải gói hồ sơ JSON kèm chuỗi mã băm SHA-256.');
+    if (!dossier || dossier.export_blocked) {
+      onNotify('Đang khóa xuất JSON vì chuỗi mã băm SHA-256 không toàn vẹn.', 'err');
+      return;
+    }
+    try {
+      const fresh = await api.getDossier(role, true, 'json', parsedRetired);
+      downloadJson(fresh, `RECxchange_${fresh.site.ma_he}_dossier.json`);
+      onRefresh();
+      onNotify('Đã tải gói hồ sơ JSON kèm chuỗi mã băm SHA-256.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Không thể tải JSON', 'err');
+    }
   }
 
   async function handleCreateLink(e: React.FormEvent) {
@@ -74,19 +106,37 @@ export function DossierReportPage({
   if (!dossier) {
     return (
       <div className="bg-white border border-[#CFDABC] rounded-[4px] p-8 text-center text-[13px] text-[#556250]">
-        Đang tổng hợp bộ hồ sơ I-REC & Báo cáo Scope 2...
+        Đang tổng hợp bộ hồ sơ I-REC &amp; Báo cáo Scope 2...
       </div>
     );
   }
 
+  const isBlocked = dossier.export_blocked || !dashboard.chain_integrity.valid;
+
   return (
     <div className="space-y-5">
-      {/* Khung công bố minh bạch bắt buộc (Mức dữ liệu & Mức xác minh) + Thanh xuất file */}
+      {/* CẢNH BÁO KHÓA CỨNG HỒ SƠ KHI CHUỖI SHA-256 BỊ SỬA LÉN */}
+      {isBlocked && (
+        <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-4 flex items-start gap-3 text-[#A8271E]">
+          <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
+          <div className="text-[13px] space-y-1">
+            <div className="font-bold">
+              HỒ SƠ BỊ KHÓA — KHÔNG THỂ XUẤT PDF / CSV / JSON
+            </div>
+            <p className="text-[12.5px]">
+              {dossier.block_reason ||
+                'Phát hiện sai lệch trong chuỗi mã băm SHA-256. Mọi số liệu chưa qua xác minh toàn vẹn đã bị loại khỏi hồ sơ.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Khung công bố minh bạch bắt buộc + Thanh xuất file */}
       <section className="bg-white border border-[#CFDABC] border-l-[4px] border-l-[#2A581B] rounded-[4px] p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-3xl">
             <h2 className="text-[16px] font-bold text-[#1D251A]">
-              Bộ Hồ sơ Điện sạch Tự dùng (Sẵn sàng cho I-REC & Báo cáo Scope 2)
+              Bộ Hồ sơ Điện sạch Tự dùng (Sẵn sàng cho I-REC &amp; Báo cáo Scope 2)
             </h2>
             <div className="text-[12.5px] text-[#354430]">
               <strong>Mức dữ liệu:</strong> {dossier.metadata_disclosure.muc_du_lieu}
@@ -101,105 +151,199 @@ export function DossierReportPage({
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleExportPdf}
-              className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={isBlocked}
+              className={`px-3.5 py-2 text-[12.5px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 ${
+                isBlocked
+                  ? 'bg-[#F3ECEB] text-[#A8271E] border border-[#E4A19C] cursor-not-allowed'
+                  : 'bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] cursor-pointer'
+              }`}
             >
-              <FileText className="w-4 h-4" />
+              {isBlocked ? <Lock className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
               Xuất PDF hồ sơ
             </button>
-            <a
-              href={api.exportCsvUrl}
-              className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center gap-1.5"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              Tải CSV theo giờ
-            </a>
+            {isBlocked ? (
+              <span className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#F3ECEB] text-[#A8271E] border border-[#E4A19C] rounded-[4px] inline-flex items-center gap-1.5 cursor-not-allowed">
+                <Lock className="w-4 h-4" /> Tải CSV (Đã khóa)
+              </span>
+            ) : (
+              <a
+                href={api.exportCsvUrl}
+                className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center gap-1.5"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                Tải CSV theo giờ
+              </a>
+            )}
             <button
               onClick={handleExportJson}
-              className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#B8D496] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={isBlocked}
+              className={`px-3.5 py-2 text-[12.5px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 border ${
+                isBlocked
+                  ? 'bg-[#F3ECEB] text-[#A8271E] border-[#E4A19C] cursor-not-allowed'
+                  : 'bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border-[#B8D496] cursor-pointer'
+              }`}
             >
-              <FileJson className="w-4 h-4" />
+              {isBlocked ? <Lock className="w-4 h-4" /> : <FileJson className="w-4 h-4" />}
               Tải JSON kiểm toán
             </button>
           </div>
         </div>
 
-        {/* Mẫu tuyên bố phù hợp (Slide B1b — tuân thủ Chỉ thị EU 2024/825) */}
-        <div className="bg-[#FEF6E4] border border-[#E8C87E] rounded-[4px] p-3.5 text-[12.5px]">
-          <div className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#945804] mb-1">
-            Mẫu tuyên bố đề xuất cho nhãn hàng (cụ thể, có số liệu — tránh tuyên bố chung chung)
+        {/* Mẫu tuyên bố đề xuất chuẩn định dạng số vi-VN */}
+        <div
+          className={`border rounded-[4px] p-3.5 text-[12.5px] ${
+            isBlocked
+              ? 'bg-[#FDF0EF] border-[#E4A19C] text-[#A8271E]'
+              : 'bg-[#FEF6E4] border-[#E8C87E] text-[#1D251A]'
+          }`}
+        >
+          <div
+            className={`text-[11px] font-bold uppercase tracking-[0.04em] mb-1 ${
+              isBlocked ? 'text-[#A8271E]' : 'text-[#945804]'
+            }`}
+          >
+            {isBlocked
+              ? 'Cảnh báo tuyên bố bị đình chỉ'
+              : 'Mẫu tuyên bố đề xuất cho nhãn hàng (cụ thể, có số liệu — tránh tuyên bố chung chung)'}
           </div>
-          <p className="text-[#1D251A] italic">"{dossier.metadata_disclosure.tuyen_bo_de_xuat}"</p>
+          <p className="italic">"{dossier.metadata_disclosure.tuyen_bo_de_xuat}"</p>
         </div>
       </section>
 
-      {/* Báo cáo phát thải Scope 2 theo cả 2 cách tính (Hệ số lưới 0,681 tCO2/MWh) */}
+      {/* PHẦN A: BÁO CÁO PHÁT THẢI SCOPE 2 CHUẨN GHG PROTOCOL (CHỈ TÍNH TRÊN ĐIỆN MUA LƯỚI) */}
       <section className="bg-white border border-[#CFDABC] rounded-[4px] p-5 space-y-4">
-        <div className="border-b border-[#E5ECD9] pb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
+        <div className="border-b border-[#E5ECD9] pb-3 flex flex-wrap items-start justify-between gap-3">
+          <div className="max-w-2xl">
             <h3 className="text-[15px] font-bold text-[#1D251A]">
-              Báo cáo phát thải Scope 2 (GHG Protocol — Trình bày song song 2 phương pháp)
+              Phần A · Báo cáo phát thải Scope 2 (Chỉ tính trên điện mua từ lưới — GHG Protocol)
             </h3>
-            <p className="text-[12px] text-[#556250]">{dossier.scope2.chu_thich}</p>
+            <p className="text-[12px] text-[#556250] mt-0.5">{dossier.scope2.chu_thich}</p>
           </div>
-          <span className="font-mono text-[12px] font-semibold px-2.5 py-1 bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[3px]">
-            Hệ số lưới VN ({dossier.scope2.nam_tham_chieu_he_so}):{' '}
-            {dossier.scope2.he_so_phat_thai_luoi_tco2_mwh} tCO₂/MWh
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="text-[12px] text-[#556250] flex items-center gap-1.5 bg-[#FAFBF5] border border-[#CFDABC] px-2.5 py-1 rounded-[4px]">
+              I-REC đã hủy bù điện lưới:
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max={dossier.scope2.dien_mua_luoi_mwh}
+                value={retiredIrecMwh}
+                onChange={(e) => setRetiredIrecMwh(e.target.value)}
+                className="w-16 px-1.5 py-0.5 bg-white border border-[#CFDABC] rounded-[3px] font-mono text-right text-[#1D251A]"
+              />
+              <span className="font-mono text-[11.5px]">MWh</span>
+            </label>
+            <span className="font-mono text-[11.5px] font-semibold px-2.5 py-1.5 bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[3px]">
+              Hệ số lưới VN ({dossier.scope2.nam_tham_chieu_he_so}):{' '}
+              {formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3)} tCO₂/MWh
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-4">
             <div className="text-[11.5px] uppercase font-semibold text-[#556250]">
-              Theo vị trí (Location-based)
+              Điện mua từ lưới quốc gia
             </div>
-            <div className="mt-1.5 text-[26px] font-bold text-[#1D251A] tabular-nums">
+            <div className="mt-1.5 text-[24px] font-bold text-[#1D251A] tabular-nums">
+              {formatNum(dossier.scope2.dien_mua_luoi_kwh, 1)}{' '}
+              <span className="text-[13px] font-medium text-[#556250]">kWh</span>
+            </div>
+            <p className="mt-1.5 text-[11.5px] text-[#556250] tabular-nums">
+              Tương đương <strong>{formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)} MWh</strong> từ công tơ điện lực EVN.
+            </p>
+          </div>
+
+          <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-4">
+            <div className="text-[11.5px] uppercase font-semibold text-[#556250]">
+              Scope 2 · Theo vị trí (Location-based)
+            </div>
+            <div className="mt-1.5 text-[24px] font-bold text-[#1D251A] tabular-nums">
               {formatNum(dossier.scope2.location_based_tco2, 3)}{' '}
-              <span className="text-[14px] font-medium text-[#556250]">tấn CO₂</span>
+              <span className="text-[13px] font-medium text-[#556250]">tấn CO₂</span>
             </div>
-            <p className="mt-1.5 text-[11.5px] text-[#556250]">
-              Tính trên toàn bộ {formatNum(dossier.summary.tong_tieu_thu_nha_may_kwh, 1)} kWh điện tiêu thụ nhà máy.
+            <p className="mt-1.5 text-[11.5px] text-[#556250] tabular-nums">
+              = {formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)} MWh ×{' '}
+              {formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3)} tCO₂/MWh.
             </p>
           </div>
 
           <div className="border border-[#B8D496] bg-[#EEF4E4] rounded-[4px] p-4">
             <div className="text-[11.5px] uppercase font-semibold text-[#2A581B]">
-              Theo thị trường (Market-based)
+              Scope 2 · Theo thị trường (Market-based)
             </div>
-            <div className="mt-1.5 text-[26px] font-bold text-[#2A581B] tabular-nums">
+            <div className="mt-1.5 text-[24px] font-bold text-[#2A581B] tabular-nums">
               {formatNum(dossier.scope2.market_based_tco2, 3)}{' '}
-              <span className="text-[14px] font-medium text-[#2A581B]">tấn CO₂</span>
+              <span className="text-[13px] font-medium text-[#2A581B]">tấn CO₂</span>
             </div>
-            <p className="mt-1.5 text-[11.5px] text-[#32452A]">
-              Phần tự dùng hợp lệ ({formatNum(dossier.summary.tu_dung_du_dieu_kien_kwh, 1)} kWh) tính phát thải = 0.
-            </p>
-          </div>
-
-          <div className="border border-[#E8C87E] bg-[#FEF6E4] rounded-[4px] p-4">
-            <div className="text-[11.5px] uppercase font-semibold text-[#945804]">
-              Phát thải lưới tránh được
-            </div>
-            <div className="mt-1.5 text-[26px] font-bold text-[#945804] tabular-nums">
-              −{formatNum(dossier.scope2.phat_thai_tranh_duoc_tco2, 3)}{' '}
-              <span className="text-[14px] font-medium">tấn CO₂</span>
-            </div>
-            <p className="mt-1.5 text-[11.5px] text-[#5C3B09]">
-              Tỷ lệ điện mặt trời tự dùng: <strong>{formatNum(dossier.summary.ty_le_dien_sach_tu_dung_pct, 1)}%</strong> · Đã loại trừ {formatNum(dossier.summary.tu_dung_bi_loai_do_co_kwh, 1)} kWh ở giờ bị gắn cờ.
+            <p className="mt-1.5 text-[11.5px] text-[#32452A] tabular-nums">
+              Đã khấu trừ <strong>{formatNum(dossier.scope2.irec_da_huy_mwh, 3)} MWh</strong> I-REC đã hủy trên phần mua lưới.
             </p>
           </div>
         </div>
       </section>
 
-      {/* Danh mục 6 giấy tờ Hồ sơ I-REC (Slide B5) */}
-      <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#CFDABC] flex items-center justify-between">
-          <div>
-            <h3 className="text-[15px] font-bold text-[#1D251A]">
-              Danh mục 6 giấy tờ Hồ sơ I-REC chuẩn hóa (RECxchange điền sẵn)
-            </h3>
-            <p className="text-[12px] text-[#556250]">
-              RECxchange chuẩn bị sẵn bộ hồ sơ để nộp qua đơn vị đăng ký I-REC — không tự cấp hay xác nhận chứng chỉ.
+      {/* PHẦN B: TÁCH RIÊNG ĐIỆN MẶT TRỜI TỰ PHÁT TỰ DÙNG TẠI CHỖ (KHÔNG NẰM TRONG SCOPE 2) */}
+      <section className="bg-white border border-[#CFDABC] rounded-[4px] p-5 space-y-3.5">
+        <div className="border-b border-[#E5ECD9] pb-2.5 flex items-center gap-2">
+          <Sun className="w-4 h-4 text-[#E59A1A]" />
+          <h3 className="text-[15px] font-bold text-[#1D251A]">
+            Phần B · Điện mặt trời tự phát tự dùng tại chỗ (Trình bày riêng ngoài Scope 2)
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="border border-[#B8D496] bg-[#EEF4E4] rounded-[4px] p-4">
+            <div className="text-[11.5px] uppercase font-semibold text-[#2A581B]">
+              Điện mặt trời tự dùng hợp lệ
+            </div>
+            <div className="mt-1.5 text-[24px] font-bold text-[#2A581B] tabular-nums">
+              {formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1)}{' '}
+              <span className="text-[13px] font-medium">kWh</span>
+            </div>
+            <p className="mt-1 text-[11.5px] text-[#32452A] tabular-nums">
+              Tương đương <strong>{formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3)} MWh</strong> · Chiếm{' '}
+              <strong>{formatNum(dossier.summary.ty_le_dien_sach_tu_dung_pct, 1)}%</strong> tổng điện tiêu thụ nhà máy.
             </p>
           </div>
+
+          <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-4">
+            <div className="text-[11.5px] uppercase font-semibold text-[#556250]">
+              Phát thải từ điện tự phát tại chỗ
+            </div>
+            <div className="mt-1.5 text-[24px] font-bold text-[#2A581B] tabular-nums">
+              0 <span className="text-[13px] font-medium text-[#556250]">tấn CO₂</span>
+            </div>
+            <p className="mt-1 text-[11.5px] text-[#556250]">
+              Không tính vào Scope 2 (điện mua lưới) và đã tách bỏ hoàn toàn phần bán lên lưới.
+            </p>
+          </div>
+
+          <div className="border border-[#E8C87E] bg-[#FEF6E4] rounded-[4px] p-4">
+            <div className="text-[11.5px] uppercase font-semibold text-[#945804]">
+              Tham chiếu: Phát thải lưới tránh được
+            </div>
+            <div className="mt-1.5 text-[24px] font-bold text-[#945804] tabular-nums">
+              {formatNum(dossier.on_site_renewable.tham_chieu_phat_thai_luoi_tranh_duoc_tco2, 3)}{' '}
+              <span className="text-[13px] font-medium">tấn CO₂</span>
+            </div>
+            <p className="mt-1 text-[11.5px] text-[#5C3B09]">
+              {dossier.on_site_renewable.ghi_chu}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Danh mục 6 giấy tờ Hồ sơ I-REC */}
+      <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#CFDABC]">
+          <h3 className="text-[15px] font-bold text-[#1D251A]">
+            Danh mục 6 giấy tờ Hồ sơ I-REC chuẩn hóa (RECxchange điền sẵn)
+          </h3>
+          <p className="text-[12px] text-[#556250]">
+            RECxchange chuẩn bị sẵn bộ hồ sơ để nộp qua đơn vị đăng ký I-REC — không tự cấp hay xác nhận chứng chỉ.
+          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px] border-collapse">
@@ -245,13 +389,13 @@ export function DossierReportPage({
         </div>
       </section>
 
-      {/* Đường dẫn chỉ đọc cho Kiểm toán viên & Nhãn hàng + Nhật ký truy cập */}
+      {/* Đường dẫn chỉ đọc cho Kiểm toán viên & Nhật ký truy cập */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="bg-white border border-[#CFDABC] rounded-[4px] p-5 space-y-3.5">
           <div className="border-b border-[#E5ECD9] pb-2.5 flex items-center gap-2">
             <LinkIcon className="w-4 h-4 text-[#2A581B]" />
             <h3 className="text-[14.5px] font-bold text-[#1D251A]">
-              Đường dẫn chỉ đọc (Read-only) cho Kiểm toán viên & Nhãn hàng
+              Đường dẫn chỉ đọc (Read-only) cho Kiểm toán viên &amp; Nhãn hàng
             </h3>
           </div>
 
@@ -309,17 +453,17 @@ export function DossierReportPage({
           <div className="border-b border-[#E5ECD9] pb-2.5 flex items-center justify-between">
             <h3 className="text-[14.5px] font-bold text-[#1D251A] inline-flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-[#2A581B]" />
-              Nhật ký truy cập & xuất hồ sơ
+              Nhật ký truy cập &amp; xuất hồ sơ
             </h3>
-            <span className="text-[11px] text-[#556250] font-mono">Mọi thao tác đều được ghi vết</span>
+            <span className="text-[11px] text-[#556250] font-mono">Ghi vết mọi thao tác</span>
           </div>
-          <div className="space-y-2 max-h-[220px] overflow-y-auto text-[12px]">
+          <div className="space-y-2 max-h-[220px] overflow-y-auto text-[12px] pr-1">
             {dashboard.access_audit_logs.map((log) => (
               <div
                 key={log.id}
                 className="flex items-center justify-between gap-2 border-b border-[#EEF4E4] pb-1.5"
               >
-                <div>
+                <div className="min-w-0">
                   <span className="font-semibold text-[#1D251A]">{log.actor_name}</span>{' '}
                   <span className="text-[#556250]">· {log.target}</span>
                 </div>

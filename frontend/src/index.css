@@ -26,7 +26,6 @@
     font-family: "Lexend", system-ui, -apple-system, sans-serif;
     background-color: #F9FAF4;
     color: #1D251A;
-    font-feature-settings: "tnum" 0;
   }
 
   .tabular-nums {
@@ -34,23 +33,42 @@
   }
 }
 
-/* Sharp industrial scrollbars */
+/* Thanh cuộn siêu gọn, tinh tế, không gây thô mắt */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(42, 88, 27, 0.24) transparent;
+}
+
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 4px;
+  height: 4px;
 }
 ::-webkit-scrollbar-track {
-  background: #F1F5EA;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #B9C8A5;
+  background: rgba(42, 88, 27, 0.24);
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #8EA373;
+  background: rgba(42, 88, 27, 0.45);
 }
 
-/* Print stylesheet for clean PDF Dossier export */
+/* Nền lưới kỹ thuật mảnh cho Landing & Login */
+.recx-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.recx-grid-light {
+  background-image:
+    linear-gradient(to right, rgba(42, 88, 27, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(42, 88, 27, 0.05) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
 @media print {
   .no-print {
     display: none !important;

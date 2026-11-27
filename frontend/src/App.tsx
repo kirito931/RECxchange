@@ -2,28 +2,117 @@ import { useCallback, useEffect, useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { Sidebar } from './components/Sidebar';
 import { api } from './lib/api';
+import { clearSession, loadSession, saveSession } from './lib/auth';
 import { openPrintableDossierPdf } from './lib/pdfExport';
 import { AuditReadOnlyPage } from './pages/AuditReadOnlyPage';
 import { DossierReportPage } from './pages/DossierReportPage';
 import { HourlyOutputPage } from './pages/HourlyOutputPage';
+import { LandingPage } from './pages/LandingPage';
+import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReconciliationPage } from './pages/ReconciliationPage';
 import { TamperLogPage } from './pages/TamperLogPage';
-import type { DashboardPayload, NavTab, UserRole } from './types/recx';
+import type { AuthSession, DashboardPayload, NavTab, UserRole } from './types/recx';
+
+const VALID_ROLES: UserRole[] = ['nha_may', 'don_vi_dang_ky', 'kiem_toan_vien', 'quan_tri'];
+
+function parseRoleQuery(): UserRole {
+  const r = new URLSearchParams(window.location.search).get('role');
+  return r && VALID_ROLES.includes(r as UserRole) ? (r as UserRole) : 'nha_may';
+}
 
 export default function App() {
-  // Hỗ trợ tuyến đường dẫn chỉ đọc /audit/:token cho kiểm toán viên & nhãn hàng
-  const auditMatch = window.location.pathname.match(/^\/audit\/([^/]+)/);
+  const [pathname, setPathname] = useState(window.location.pathname);
+  const [pendingRole, setPendingRole] = useState<UserRole>(() => parseRoleQuery());
+  const [session, setSession] = useState<AuthSession | null>(() => loadSession());
+
+  const navigate = useCallback((to: string) => {
+    window.history.pushState({}, '', to);
+    setPathname(window.location.pathname);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      setPathname(window.location.pathname);
+      setPendingRole(parseRoleQuery());
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // 1. Cổng kiểm toán chỉ đọc (/audit/:token) — không yêu cầu đăng nhập
+  const auditMatch = pathname.match(/^\/audit\/([^/]+)/);
   if (auditMatch) {
     return <AuditReadOnlyPage token={decodeURIComponent(auditMatch[1])} />;
   }
 
-  return <MainPlatformApp />;
+  // 2. Trang Đăng nhập (/login)
+  if (pathname === '/login') {
+    return (
+      <LoginPage
+        initialRole={pendingRole}
+        onBackToLanding={() => navigate('/')}
+        onLoginSuccess={(newSession) => {
+          setSession(newSession);
+          navigate('/dashboard');
+        }}
+      />
+    );
+  }
+
+  // 3. Trang Dashboard (/dashboard) — bắt buộc đi qua Login
+  if (pathname.startsWith('/dashboard')) {
+    if (!session) {
+      return (
+        <LoginPage
+          initialRole={pendingRole}
+          onBackToLanding={() => navigate('/')}
+          onLoginSuccess={(newSession) => {
+            setSession(newSession);
+            navigate('/dashboard');
+          }}
+        />
+      );
+    }
+
+    return (
+      <MainPlatformApp
+        session={session}
+        onUpdateSession={(updated) => {
+          saveSession(updated);
+          setSession(updated);
+        }}
+        onLogout={() => {
+          clearSession();
+          setSession(null);
+          navigate('/login?role=' + session.role);
+        }}
+      />
+    );
+  }
+
+  // 4. Mặc định (/) -> Landing Page với phân luồng 4 vai trò -> Login -> Dashboard
+  return (
+    <LandingPage
+      onGoToLogin={(role) => {
+        const targetRole = role || 'nha_may';
+        setPendingRole(targetRole);
+        navigate(`/login?role=${targetRole}`);
+      }}
+    />
+  );
 }
 
-function MainPlatformApp() {
+interface MainPlatformAppProps {
+  session: AuthSession;
+  onUpdateSession: (s: AuthSession) => void;
+  onLogout: () => void;
+}
+
+function MainPlatformApp({ session, onUpdateSession, onLogout }: MainPlatformAppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
-  const [role, setRole] = useState<UserRole>('nha_may');
+  const [role, setRole] = useState<UserRole>(session.role);
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +123,7 @@ function MainPlatformApp() {
     setToast({ msg, tone });
     window.setTimeout(() => {
       setToast((curr) => (curr?.msg === msg ? null : curr));
-    }, 4500);
+    }, 5000);
   }, []);
 
   const fetchDashboard = useCallback(async () => {
@@ -44,7 +133,7 @@ function MainPlatformApp() {
       setDashboard(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không kết nối được máy chủ Node.js API.');
+      setError(err instanceof Error ? err.message : 'Không kết nối được máy chủ RECxchange API.');
     } finally {
       setLoading(false);
     }
@@ -54,14 +143,14 @@ function MainPlatformApp() {
     void fetchDashboard();
   }, [fetchDashboard]);
 
-  // Đăng ký kênh SSE realtime khi chạy local; nếu chạy trên Vercel Serverless sẽ tự polling mỗi 5 giây khi bật Demo Mode
   useEffect(() => {
-    const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const isLocal =
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     if (!isLocal) {
       setSseConnected(true);
       const timer = window.setInterval(() => {
         void fetchDashboard();
-      }, 8000);
+      }, 10000);
       return () => window.clearInterval(timer);
     }
 
@@ -82,13 +171,20 @@ function MainPlatformApp() {
   }, [fetchDashboard]);
 
   async function handleQuickExport() {
+    if (dashboard && !dashboard.chain_integrity.valid) {
+      notify(
+        'Đang khóa xuất hồ sơ: phát hiện can thiệp dữ liệu trong chuỗi mã băm SHA-256!',
+        'err'
+      );
+      return;
+    }
     try {
       const dossier = await api.getDossier(role, true, 'pdf');
       openPrintableDossierPdf(dossier);
       void fetchDashboard();
       notify('Đã xuất Hồ sơ điện sạch (PDF sẵn sàng in & lưu).');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Lỗi xuất hồ sơ', 'err');
+      notify(err instanceof Error ? err.message : 'Không thể xuất hồ sơ', 'err');
     }
   }
 
@@ -100,9 +196,12 @@ function MainPlatformApp() {
         role={role}
         onChangeRole={(r) => {
           setRole(r);
-          notify(`Đã chuyển vai trò xem sang: ${r}`);
+          onUpdateSession({ ...session, role: r });
+          notify(`Đã chuyển vai trò truy cập sang: ${r}`);
         }}
         dashboard={dashboard}
+        session={session}
+        onLogout={onLogout}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -142,9 +241,6 @@ function MainPlatformApp() {
                 Chưa kết nối được với RECxchange Backend API
               </h2>
               <p className="mt-1.5 text-[13px] text-[#556250]">{error}</p>
-              <p className="mt-2 text-[12px] font-mono bg-[#FAFBF5] p-2.5 border border-[#CFDABC] rounded-[4px]">
-                Chạy lệnh: npm run dev (tại d:\RECxchange)
-              </p>
               <button
                 onClick={() => void fetchDashboard()}
                 className="mt-3 px-4 py-2 text-[12.5px] font-semibold bg-[#2A581B] text-white rounded-[4px] cursor-pointer"
