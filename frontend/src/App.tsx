@@ -84,7 +84,7 @@ export default function App() {
           clearSession();
           setSession(null);
           setPendingRole(prevRole);
-          navigate('/login');
+          navigate('/');
         }}
       />
     );
@@ -99,6 +99,10 @@ interface MainPlatformAppProps {
   onLogout: () => void;
 }
 
+const SIDEBAR_MIN_W = 212;
+const SIDEBAR_MAX_W = 340;
+const SIDEBAR_DEFAULT_W = 256;
+
 function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -107,8 +111,52 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   const [error, setError] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('recx_sidebar_width'));
+      if (Number.isFinite(saved) && saved >= SIDEBAR_MIN_W && saved <= SIDEBAR_MAX_W) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return SIDEBAR_DEFAULT_W;
+  });
+  const [isResizing, setIsResizing] = useState(false);
 
   const role: UserRole = session.role;
+
+  useEffect(() => {
+    if (!isResizing) return;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (e: MouseEvent) => {
+      const next = Math.min(SIDEBAR_MAX_W, Math.max(SIDEBAR_MIN_W, Math.round(e.clientX)));
+      setSidebarWidth(next);
+    };
+    const onUp = () => {
+      setIsResizing(false);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [isResizing]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('recx_sidebar_width', String(sidebarWidth));
+    } catch {
+      // ignore
+    }
+  }, [sidebarWidth]);
 
   const notify = useCallback((msg: string, tone: 'ok' | 'err' = 'ok') => {
     setToast({ msg, tone });
@@ -182,7 +230,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   }
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full overflow-x-clip flex bg-[#F9FAF4] text-[#1D251A]">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full overflow-x-clip flex bg-[#F9FAF4] lg:bg-[#265018] text-[#1D251A]">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -192,9 +240,30 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
         onLogout={onLogout}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        widthPx={sidebarWidth}
       />
 
-      <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-y-auto">
+      {/* Đường kéo chỉnh độ rộng thanh bên mềm mại (nhấn đúp để về mặc định 256px) */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Kéo để chỉnh độ rộng thanh bên"
+        title="Kéo trái/phải để chỉnh độ rộng thanh bên · Nhấn đúp để đặt lại mặc định"
+        onMouseDown={() => setIsResizing(true)}
+        onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT_W)}
+        className="no-print hidden lg:flex items-center justify-center w-2.5 -mx-1 z-30 cursor-col-resize group shrink-0"
+      >
+        <div
+          className={`w-[3px] rounded-full transition-all duration-150 ${
+            isResizing
+              ? 'h-20 bg-[#F2A922]'
+              : 'h-11 bg-[#88C74A]/35 group-hover:h-16 group-hover:bg-[#F2A922]/90'
+          }`}
+        />
+      </div>
+
+      {/* Khung làm việc chính bo góc nhẹ mềm mại trên nền xanh GreenFarm */}
+      <div className="flex-1 min-w-0 flex flex-col bg-[#F9FAF4] lg:my-2 lg:mr-2 lg:h-[calc(100vh-16px)] lg:rounded-[14px] lg:overflow-y-auto lg:shadow-[-6px_0_24px_rgba(12,28,7,0.22)]">
         {dashboard && (
           <HeaderBar
             dashboard={dashboard}

@@ -28,7 +28,8 @@ export function LoginPage({
 }: LoginPageProps) {
   const [role, setRole] = useState<UserRole>(initialRole);
   const [email, setEmail] = useState(DEMO_ACCOUNTS[initialRole].email);
-  const [password, setPassword] = useState(DEMO_ACCOUNTS[initialRole].password);
+  // Không tự điền sẵn mật khẩu lên giao diện để tránh lộ mật khẩu Quản trị khi trình chiếu
+  const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -38,7 +39,7 @@ export function LoginPage({
   function handleRoleSelect(nextRole: UserRole) {
     setRole(nextRole);
     setEmail(DEMO_ACCOUNTS[nextRole].email);
-    setPassword(DEMO_ACCOUNTS[nextRole].password);
+    setPassword('');
     setError(null);
   }
 
@@ -49,7 +50,7 @@ export function LoginPage({
       return;
     }
     if (!password) {
-      setError('Vui lòng nhập mật khẩu.');
+      setError('Vui lòng nhập mật khẩu (hoặc bấm nút "Vào nhanh bản Demo" bên dưới).');
       return;
     }
     setSubmitting(true);
@@ -79,58 +80,132 @@ export function LoginPage({
   }
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden relative flex items-center justify-center p-4 sm:p-6 bg-[#17350F]">
-      {/* Nền đồ họa điện mặt trời áp mái công nghiệp + lưới kỹ thuật dịu mắt */}
+    <div className="min-h-screen w-full overflow-hidden relative flex items-center justify-center p-4 sm:p-6 bg-[#132B0C]">
+      {/* Nền Spline trượt mượt tốc độ vừa phải (3 dải sóng spline + ánh sáng dịu lướt liên tục) */}
       <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(circle at 82% 14%, rgba(229, 154, 26, 0.22) 0%, rgba(42, 88, 27, 0.12) 34%, rgba(19, 44, 12, 0.96) 78%), linear-gradient(135deg, #16330E 0%, #234B17 52%, #132C0C 100%)',
+              'radial-gradient(circle at 80% 16%, rgba(229, 154, 26, 0.20) 0%, rgba(42, 88, 27, 0.25) 38%, rgba(16, 38, 10, 0.96) 78%), linear-gradient(135deg, #132C0C 0%, #1F4514 52%, #10240A 100%)',
           }}
         />
-        <div className="absolute inset-0 recx-grid-bg opacity-80" />
-        <svg
-          viewBox="0 0 1440 900"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="absolute inset-0 w-full h-full object-cover opacity-[0.22]"
-          preserveAspectRatio="xMidYMid slice"
-        >
-          <path
-            d="M0 720 C 260 720, 420 260, 720 240 C 1020 220, 1180 720, 1440 720"
-            stroke="#9FD366"
-            strokeWidth="2"
-            strokeDasharray="6 6"
-          />
-          <path
-            d="M0 760 C 280 760, 460 340, 720 325 C 980 310, 1160 760, 1440 760"
-            stroke="#E59A1A"
-            strokeWidth="1.5"
-            strokeOpacity="0.7"
-          />
-          <g stroke="#B8D496" strokeWidth="1.2">
-            <polygon points="40,860 360,690 520,690 210,860" fill="rgba(104,168,46,0.14)" />
-            <line x1="145" y1="805" x2="310" y2="805" />
-            <line x1="250" y1="748" x2="415" y2="748" />
-            <polygon points="920,690 1240,860 1410,860 1080,690" fill="rgba(104,168,46,0.14)" />
-            <line x1="1005" y1="735" x2="1165" y2="735" />
-            <line x1="1115" y1="795" x2="1280" y2="795" />
-          </g>
-          <circle cx="1220" cy="145" r="76" stroke="#F2A922" strokeWidth="1.2" strokeOpacity="0.45" />
-          <circle
-            cx="1220"
-            cy="145"
-            r="118"
-            stroke="#9FD366"
-            strokeWidth="1"
-            strokeDasharray="4 6"
-            strokeOpacity="0.35"
-          />
-        </svg>
+        <div className="absolute inset-0 recx-grid-bg opacity-65" />
+
+        {/* Hai khối sáng mềm trôi chậm */}
+        <div
+          className="recx-orb-1 absolute -top-24 right-[10%] w-[420px] h-[420px] rounded-full blur-3xl opacity-30"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(242,169,34,0.55) 0%, rgba(104,168,46,0.22) 55%, transparent 75%)',
+          }}
+        />
+        <div
+          className="recx-orb-2 absolute -bottom-28 left-[8%] w-[460px] h-[460px] rounded-full blur-3xl opacity-30"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(104,168,46,0.6) 0%, rgba(42,88,27,0.25) 55%, transparent 75%)',
+          }}
+        />
+
+        {/* Dải Spline 1 (trượt trái tốc độ 28s) */}
+        <div className="recx-spline-track-1 absolute inset-y-0 left-0 flex w-[200%] opacity-45">
+          {[0, 1].map((idx) => (
+            <svg
+              key={`sp1-${idx}`}
+              viewBox="0 0 1440 900"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              className="w-1/2 h-full shrink-0"
+              preserveAspectRatio="none"
+            >
+              <path
+                d="M0 560 C 240 360, 480 740, 720 560 C 960 380, 1200 740, 1440 560"
+                stroke="url(#sp1Grad)"
+                strokeWidth="3"
+              />
+              <path
+                d="M0 600 C 240 400, 480 780, 720 600 C 960 420, 1200 780, 1440 600 L 1440 900 L 0 900 Z"
+                fill="url(#sp1Fill)"
+              />
+              <defs>
+                <linearGradient id="sp1Grad" x1="0" y1="0" x2="1440" y2="0" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#8CC63F" stopOpacity="0.3" />
+                  <stop offset="50%" stopColor="#F2A922" stopOpacity="0.85" />
+                  <stop offset="100%" stopColor="#8CC63F" stopOpacity="0.3" />
+                </linearGradient>
+                <linearGradient id="sp1Fill" x1="720" y1="420" x2="720" y2="900" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#68A82E" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="#132B0C" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+            </svg>
+          ))}
+        </div>
+
+        {/* Dải Spline 2 (trượt phải ngược chiều chậm 36s tạo chiều sâu mượt mà) */}
+        <div className="recx-spline-track-2 absolute inset-y-0 left-0 flex w-[200%] opacity-40">
+          {[0, 1].map((idx) => (
+            <svg
+              key={`sp2-${idx}`}
+              viewBox="0 0 1440 900"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              className="w-1/2 h-full shrink-0"
+              preserveAspectRatio="none"
+            >
+              <path
+                d="M0 320 C 300 480, 540 160, 720 320 C 900 480, 1140 160, 1440 320"
+                stroke="url(#sp2Grad)"
+                strokeWidth="2.2"
+                strokeDasharray="10 8"
+              />
+              <path
+                d="M0 365 C 300 525, 540 205, 720 365 C 900 525, 1140 205, 1440 365"
+                stroke="#9FD366"
+                strokeOpacity="0.32"
+                strokeWidth="1.4"
+              />
+              <defs>
+                <linearGradient id="sp2Grad" x1="0" y1="0" x2="1440" y2="0" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#A9DC76" stopOpacity="0.25" />
+                  <stop offset="50%" stopColor="#A9DC76" stopOpacity="0.85" />
+                  <stop offset="100%" stopColor="#A9DC76" stopOpacity="0.25" />
+                </linearGradient>
+              </defs>
+            </svg>
+          ))}
+        </div>
+
+        {/* Dải Spline 3 (dải ánh vàng năng lượng mặt trời trượt êm 22s) */}
+        <div className="recx-spline-track-3 absolute inset-y-0 left-0 flex w-[200%] opacity-35">
+          {[0, 1].map((idx) => (
+            <svg
+              key={`sp3-${idx}`}
+              viewBox="0 0 1440 900"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              className="w-1/2 h-full shrink-0"
+              preserveAspectRatio="none"
+            >
+              <path
+                d="M0 700 C 360 590, 540 810, 720 700 C 900 590, 1080 810, 1440 700"
+                stroke="#F2A922"
+                strokeWidth="2"
+                strokeOpacity="0.65"
+              />
+              <path
+                d="M0 735 C 360 625, 540 845, 720 735 C 900 625, 1080 845, 1440 735"
+                stroke="#68A82E"
+                strokeWidth="1.5"
+                strokeOpacity="0.55"
+              />
+            </svg>
+          ))}
+        </div>
       </div>
 
-      {/* Hộp Đăng nhập trung tâm (chọn vai trò đặt gọn gàng ngay bên trong trang Đăng nhập) */}
+      {/* Hộp Đăng nhập trung tâm */}
       <div className="relative z-10 w-full max-w-[470px] space-y-3.5">
         <button
           type="button"
@@ -141,7 +216,7 @@ export function LoginPage({
           Quay lại trang giới thiệu RECxchange
         </button>
 
-        <div className="bg-white border border-[#B8D496] rounded-[6px] shadow-2xl overflow-hidden">
+        <div className="bg-white/96 backdrop-blur-md border border-[#B8D496]/80 rounded-[10px] shadow-[0_24px_60px_rgba(7,19,5,0.45)] overflow-hidden">
           <div className="h-1.5 bg-gradient-to-r from-[#2A581B] via-[#68A82E] to-[#E59A1A]" />
 
           <div className="p-5 sm:p-7 space-y-5">
@@ -175,7 +250,7 @@ export function LoginPage({
                         key={r}
                         type="button"
                         onClick={() => handleRoleSelect(r)}
-                        className={`py-2 px-2 text-[12px] font-semibold rounded-[4px] border cursor-pointer transition-colors ${
+                        className={`py-2 px-2 text-[12px] font-semibold rounded-[6px] border cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#2A581B] text-white border-[#1F4413]'
                             : 'bg-[#FAFBF5] text-[#354430] border-[#CFDABC] hover:bg-[#EEF4E4]'
@@ -202,7 +277,7 @@ export function LoginPage({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@company.vn"
-                    className="w-full pl-9 pr-3 py-2 text-[13px] bg-white border border-[#CFDABC] rounded-[4px] focus:outline-none focus:border-[#2A581B]"
+                    className="w-full pl-9 pr-3 py-2 text-[13px] bg-white border border-[#CFDABC] rounded-[6px] focus:outline-none focus:border-[#2A581B]"
                   />
                 </div>
               </div>
@@ -217,8 +292,9 @@ export function LoginPage({
                     type={showPass ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Nhập mật khẩu"
-                    className="w-full pl-9 pr-9 py-2 text-[13px] bg-white border border-[#CFDABC] rounded-[4px] focus:outline-none focus:border-[#2A581B]"
+                    placeholder="Nhập mật khẩu hoặc bấm Vào nhanh bản Demo"
+                    autoComplete="current-password"
+                    className="w-full pl-9 pr-9 py-2 text-[13px] bg-white border border-[#CFDABC] rounded-[6px] focus:outline-none focus:border-[#2A581B]"
                   />
                   <button
                     type="button"
@@ -232,7 +308,7 @@ export function LoginPage({
               </div>
 
               {error && (
-                <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[3px] border-l-[#C8372D] rounded-[4px] px-3 py-2 text-[12px] text-[#A8271E]">
+                <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[3px] border-l-[#C8372D] rounded-[6px] px-3 py-2 text-[12px] text-[#A8271E]">
                   {error}
                 </div>
               )}
@@ -240,7 +316,7 @@ export function LoginPage({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 text-[13.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
+                className="w-full py-2.5 text-[13.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[6px] inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
               >
                 {submitting ? 'Đang xác thực...' : 'Đăng nhập vào bảng điều khiển'}
                 <ArrowRight className="w-4 h-4 text-[#F2A922]" />
@@ -252,13 +328,13 @@ export function LoginPage({
                 type="button"
                 disabled={submitting}
                 onClick={handleQuickDemoLogin}
-                className="w-full py-2 px-3 text-[12.5px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#8E5404] border border-[#E59A1A] rounded-[4px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                className="w-full py-2 px-3 text-[12.5px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#8E5404] border border-[#E59A1A] rounded-[6px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Zap className="w-3.5 h-3.5 shrink-0" />
                 Vào nhanh bản Demo ({selectedDemo.shortTitle})
               </button>
 
-              <div className="flex items-center justify-between gap-2 text-[11px] text-[#556250] bg-[#FAFBF5] border border-[#E5ECD9] rounded-[4px] px-3 py-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[#556250] bg-[#FAFBF5] border border-[#E5ECD9] rounded-[6px] px-3 py-2">
                 <span className="inline-flex items-center gap-1.5 shrink-0">
                   <KeyRound className="w-3.5 h-3.5 text-[#2A581B]" />
                   Tài khoản mẫu
@@ -273,7 +349,7 @@ export function LoginPage({
               <ShieldCheck className="w-3.5 h-3.5 text-[#2A581B]" />
               Xác thực phiên ký số · Phân quyền 4 nhóm
             </span>
-            <span className="font-mono">v2.2</span>
+            <span className="font-mono font-semibold text-[#2A581B]">v2.6</span>
           </div>
         </div>
       </div>

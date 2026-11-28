@@ -237,7 +237,8 @@ export function createSeedSnapshot(): StoreSnapshot {
     },
   ];
 
-  const defaultAuditToken = 'audit-bd001-2026q1-' + crypto.randomBytes(4).toString('hex');
+  // Dùng token kiểm toán cố định cho kịch bản demo để link không bị đổi/hỏng sau mỗi lần Reset
+  const defaultAuditToken = 'audit-bd001-2026q1-demo';
   const audit_links: AuditLink[] = [
     {
       token: defaultAuditToken,

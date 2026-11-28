@@ -57,16 +57,88 @@
 /* Nền lưới kỹ thuật mảnh cho Landing & Login */
 .recx-grid-bg {
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-  background-size: 36px 36px;
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
 .recx-grid-light {
   background-image:
-    linear-gradient(to right, rgba(42, 88, 27, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(42, 88, 27, 0.05) 1px, transparent 1px);
+    linear-gradient(to right, rgba(42, 88, 27, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(42, 88, 27, 0.04) 1px, transparent 1px);
   background-size: 32px 32px;
+}
+
+/* Hiệu ứng spline trượt mượt mà tốc độ vừa phải cho trang Đăng nhập */
+@keyframes recxSplineSlideSlow {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes recxSplineSlideReverse {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes recxOrbFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(38px, -24px, 0) scale(1.07);
+  }
+}
+
+@keyframes recxOrbFloatAlt {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-34px, 28px, 0) scale(0.95);
+  }
+}
+
+.recx-spline-track-1 {
+  animation: recxSplineSlideSlow 28s linear infinite;
+  will-change: transform;
+}
+
+.recx-spline-track-2 {
+  animation: recxSplineSlideReverse 36s linear infinite;
+  will-change: transform;
+}
+
+.recx-spline-track-3 {
+  animation: recxSplineSlideSlow 22s linear infinite;
+  will-change: transform;
+}
+
+.recx-orb-1 {
+  animation: recxOrbFloat 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.recx-orb-2 {
+  animation: recxOrbFloatAlt 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recx-spline-track-1,
+  .recx-spline-track-2,
+  .recx-spline-track-3,
+  .recx-orb-1,
+  .recx-orb-2 {
+    animation: none;
+  }
 }
 
 @media print {

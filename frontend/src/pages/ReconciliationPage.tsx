@@ -56,6 +56,7 @@ export function ReconciliationPage({
   const [evnImport, setEvnImport] = useState(String(dashboard.monthly_bill.evn_mua_luoi_kwh));
   const [kyChot, setKyChot] = useState(dashboard.monthly_bill.ky_chot);
   const [soBienBanEvn, setSoBienBanEvn] = useState(dashboard.monthly_bill.so_bien_ban_evn || '');
+  const [billErr, setBillErr] = useState<string | null>(null);
   const [billOverride, setBillOverride] = useState(dashboard.monthly_bill);
   const [busy, setBusy] = useState(false);
 
@@ -207,22 +208,27 @@ export function ReconciliationPage({
   async function handleUpdateBill(e: React.FormEvent) {
     e.preventDefault();
     if (!kyChot.trim() || kyChot.trim().length < 2) {
-      onNotify('Vui lòng nhập tên kỳ chốt chỉ số điện lực.', 'err');
+      const msg = 'Vui lòng nhập tên kỳ chốt chỉ số điện lực (VD: 01/2026).';
+      setBillErr(msg);
+      onNotify(msg, 'err');
       return;
     }
     if (!soBienBanEvn.trim() || soBienBanEvn.trim().length < 4) {
-      onNotify(
-        'Vui lòng nhập số hiệu biên bản hoặc tên tệp chốt chỉ số EVN (tối thiểu 4 ký tự).',
-        'err'
-      );
+      const msg =
+        'Vui lòng nhập số hiệu biên bản hoặc tên tệp chốt chỉ số EVN (tối thiểu 4 ký tự).';
+      setBillErr(msg);
+      onNotify(msg, 'err');
       return;
     }
     const expVal = Number(evnExport);
     const impVal = Number(evnImport);
     if (!Number.isFinite(expVal) || expVal < 0 || !Number.isFinite(impVal) || impVal < 0) {
-      onNotify('Số kWh bán lưới và mua lưới EVN phải là số không âm.', 'err');
+      const msg = 'Số kWh bán lưới và mua lưới EVN phải là số không âm.';
+      setBillErr(msg);
+      onNotify(msg, 'err');
       return;
     }
+    setBillErr(null);
     setBusy(true);
     try {
       const updated = await api.updateMonthlyBill(
@@ -237,7 +243,9 @@ export function ReconciliationPage({
         `Đã lưu đối chiếu biên bản EVN ${updated.so_bien_ban_evn} (Bán lưới: ${formatNum(updated.evn_ban_luoi_kwh, 1)} kWh · Mua lưới: ${formatNum(updated.evn_mua_luoi_kwh, 1)} kWh).`
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Lỗi cập nhật biên bản', 'err');
+      const msg = err instanceof Error ? err.message : 'Lỗi cập nhật biên bản';
+      setBillErr(msg);
+      onNotify(msg, 'err');
     } finally {
       setBusy(false);
     }
@@ -698,6 +706,11 @@ export function ReconciliationPage({
                   />
                 </div>
               </div>
+              {billErr && (
+                <div className="text-[12px] text-[#A8271E] font-medium bg-[#FDF0EF] border border-[#E4A19C] rounded-[4px] px-3 py-2">
+                  {billErr}
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11.5px] text-[#556250]">{billOverride.ghi_chu}</span>
                 <button

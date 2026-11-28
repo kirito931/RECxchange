@@ -277,6 +277,11 @@ apiRouter.post('/demo/config', async (req, res) => {
 });
 
 apiRouter.post('/demo/simulate-tick', async (req, res) => {
+  // Kiểm tra quyền truy cập TRƯỚC khi kiểm tra tên kịch bản (Kiểm toán / Đơn vị ĐK gọi sai vẫn bị chặn 403)
+  const actor = requireAuth(req, res, ['nha_may', 'quan_tri']);
+  if (!actor) return;
+  if (!requireDemoEnabled(res)) return;
+
   const scenarioSchema = z.object({
     scenario: z
       .enum(['normal', 'bulb_on_100w', 'bulb_on_200w', 'over_export_flag', 'forged_sig'])
@@ -291,10 +296,12 @@ apiRouter.post('/demo/simulate-tick', async (req, res) => {
     return;
   }
   const { scenario } = parsedScenario.data;
-  const allowed: UserRole[] = scenario === 'forged_sig' ? ['quan_tri'] : ['nha_may', 'quan_tri'];
-  const actor = requireAuth(req, res, allowed);
-  if (!actor) return;
-  if (!requireDemoEnabled(res)) return;
+  if (scenario === 'forged_sig' && actor.role !== 'quan_tri') {
+    res.status(403).json({
+      error: `Tài khoản "${actor.email}" (vai trò ${actor.role}) không có quyền gửi gói giả sai chữ ký.`,
+    });
+    return;
+  }
 
   await store.syncFromSupabase();
   const dev = store.getDevice('GW01');
@@ -747,11 +754,27 @@ apiRouter.post('/reconciliation/monthly-bill', async (req, res) => {
   const actor = requireAuth(req, res, ['nha_may', 'quan_tri']);
   if (!actor) return;
   const schema = z.object({
-    evn_ban_luoi_kwh: z.number().nonnegative(),
-    evn_mua_luoi_kwh: z.number().nonnegative(),
-    ky_chot: z.string().trim().min(2, 'Tên kỳ chốt không hợp lệ.'),
+    evn_ban_luoi_kwh: z
+      .number({
+        required_error: 'Vui lòng nhập sản lượng bán lưới trên biên bản EVN.',
+        invalid_type_error: 'Sản lượng bán lưới EVN phải là số hợp lệ.',
+      })
+      .nonnegative('Sản lượng bán lưới EVN không được âm.'),
+    evn_mua_luoi_kwh: z
+      .number({
+        required_error: 'Vui lòng nhập sản lượng mua lưới trên biên bản EVN.',
+        invalid_type_error: 'Sản lượng mua lưới EVN phải là số hợp lệ.',
+      })
+      .nonnegative('Sản lượng mua lưới EVN không được âm.'),
+    ky_chot: z
+      .string({ required_error: 'Vui lòng nhập kỳ chốt chỉ số điện lực (VD: 01/2026).' })
+      .trim()
+      .min(2, 'Tên kỳ chốt không hợp lệ (tối thiểu 2 ký tự).'),
     so_bien_ban_evn: z
-      .string()
+      .string({
+        required_error:
+          'Vui lòng nhập số hiệu biên bản hoặc tên tệp chốt chỉ số EVN (tối thiểu 4 ký tự).',
+      })
       .trim()
       .min(4, 'Vui lòng nhập số hiệu biên bản hoặc tên tệp chốt chỉ số EVN (tối thiểu 4 ký tự).'),
   });
@@ -1021,7 +1044,7 @@ apiRouter.get('/audit/:token', async (req, res) => {
   });
 });
 
-// Reset dữ liệu mẫu: CHỈ Quản trị & chỉ bật khi ENABLE_DEMO_RESET !== 'false'
+// Reset dữ liệu mẫu: CHỈ Quản trị & chỉ bật khi ENABLE_DEMO_RESET !== 'false' (có ghi nhật ký thao tác!)
 apiRouter.post('/admin/reset', async (req, res) => {
   const actor = requireAuth(req, res, ['quan_tri']);
   if (!actor) return;
@@ -1032,5 +1055,13 @@ apiRouter.post('/admin/reset', async (req, res) => {
     return;
   }
   const result = await store.resetToSeed();
+  if (result.ok) {
+    await store.logAccess(
+      actor.role,
+      `${actor.full_name} (${actor.email})`,
+      'reset_demo_data',
+      'Đặt lại toàn bộ dữ liệu mẫu về 13 bản ghi chuẩn (15/01/2026)'
+    );
+  }
   res.status(result.ok ? 200 : 500).json(result);
 });

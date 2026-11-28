@@ -27,7 +27,7 @@ export function HeaderBar({
   const totalGates = (dashboard.readiness_gates || []).length || 4;
 
   return (
-    <header className="no-print sticky top-0 z-20 bg-white border-b border-[#CFDABC] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+    <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-[#E5ECD9] lg:rounded-t-[14px] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-start gap-2.5 min-w-0">
         <button
           type="button"
