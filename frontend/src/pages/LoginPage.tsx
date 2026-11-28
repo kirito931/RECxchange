@@ -146,13 +146,19 @@ export function LoginPage({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#152411] mb-1.5">
+                <label
+                  htmlFor="login-email"
+                  className="block text-[12px] font-semibold text-[#152411] mb-1.5"
+                >
                   Email công việc
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-[#4A5E44] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
+                    id="login-email"
+                    name="email"
                     type="email"
+                    autoComplete="username"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@company.vn"
@@ -162,16 +168,21 @@ export function LoginPage({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#152411] mb-1.5">
+                <label
+                  htmlFor="login-password"
+                  className="block text-[12px] font-semibold text-[#152411] mb-1.5"
+                >
                   Mật khẩu
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-[#4A5E44] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
+                    id="login-password"
+                    name="password"
                     type={showPass ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Nhập mật khẩu hoặc bấm Vào nhanh bản Demo"
+                    placeholder="Nhập mật khẩu (hoặc dùng bản Demo)"
                     autoComplete="current-password"
                     className="w-full pl-9 pr-9 py-2 text-[13px] font-medium text-[#152411] placeholder:text-[#54654F] bg-white/76 focus:bg-white/95 border border-white/80 focus:border-[#2A581B] rounded-[8px] shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] focus:outline-none transition-colors"
                   />
@@ -230,7 +241,7 @@ export function LoginPage({
               <ShieldCheck className="w-3.5 h-3.5 text-[#2A581B]" />
               Xác thực phiên ký số · Phân quyền 4 nhóm
             </span>
-            <span className="font-mono font-semibold text-[#1E4412]">v3.0</span>
+            <span className="font-mono font-semibold text-[#1E4412]">v3.1</span>
           </div>
         </div>
       </div>

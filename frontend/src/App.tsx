@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { Sidebar } from './components/Sidebar';
 import { api } from './lib/api';
@@ -90,8 +90,44 @@ export default function App() {
     );
   }
 
-  // 4. Mặc định (/) -> Landing Page
-  return <LandingPage onGoToLogin={() => navigate('/login')} />;
+  // 4. Trang chủ (/)
+  if (pathname === '/' || pathname === '/index.html') {
+    return <LandingPage onGoToLogin={() => navigate('/login')} />;
+  }
+
+  // 5. Đường dẫn không tồn tại -> trang 404 rõ ràng kèm nút quay về Trang chủ
+  return (
+    <div className="min-h-screen w-full bg-[#F9FAF4] text-[#1D251A] flex items-center justify-center p-6">
+      <div className="max-w-md w-full bg-white border border-[#CFDABC] border-t-[4px] border-t-[#2A581B] rounded-[10px] p-6 sm:p-7 shadow-sm space-y-4 text-center">
+        <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#EEF4E4] border border-[#B8D496] font-mono text-[16px] font-bold text-[#2A581B] mx-auto">
+          404
+        </div>
+        <div className="space-y-1.5">
+          <h1 className="text-[18px] font-bold text-[#142211]">Không tìm thấy trang yêu cầu</h1>
+          <p className="text-[13px] text-[#556250] leading-relaxed">
+            Đường dẫn <span className="font-mono text-[#2A581B] break-all">{pathname}</span> không
+            tồn tại trên hệ thống RECxchange.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="px-4 py-2 text-[13px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[6px] cursor-pointer"
+          >
+            Về trang chủ
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/login')}
+            className="px-4 py-2 text-[13px] font-semibold bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#B8D496] rounded-[6px] cursor-pointer"
+          >
+            Đăng nhập hệ thống
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 interface MainPlatformAppProps {
@@ -123,8 +159,15 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
     return SIDEBAR_DEFAULT_W;
   });
   const [isResizing, setIsResizing] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const role: UserRole = session.role;
+
+  // Tự động cuộn lên đầu khung nội dung khi người dùng chuyển tab trong Dashboard
+  useEffect(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [activeTab]);
 
   useEffect(() => {
     if (!isResizing) return;
@@ -281,7 +324,10 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
         </div>
 
         {/* Lớp cuộn nội dung nổi lên trên nền Solar cố định */}
-        <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-y-auto">
+        <div
+          ref={scrollContainerRef}
+          className="relative z-10 flex-1 min-h-0 flex flex-col overflow-y-auto"
+        >
         {dashboard && (
           <HeaderBar
             dashboard={dashboard}

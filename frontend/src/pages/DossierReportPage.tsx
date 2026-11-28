@@ -470,7 +470,7 @@ export function DossierReportPage({
                   type="text"
                   value={irecCertInput}
                   onChange={(e) => setIrecCertInput(e.target.value)}
-                  placeholder="VD: IREC-VN-2027-000182"
+                  placeholder="VD: IREC-VN-2026-000182"
                   className="w-full px-2.5 py-1.5 bg-white border border-[#CFDABC] rounded-[4px] font-mono text-[#1D251A]"
                 />
               </div>
@@ -851,48 +851,48 @@ export function DossierReportPage({
       {/* MODAL XEM TRỰC TIẾP NỘI DUNG BẢN IN PDF (Cho xem cả khi bị khóa với dấu đóng KHÔNG HỢP LỆ; đóng bằng Escape hoặc click nền ngoài) */}
       {previewOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-2 sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setPreviewOpen(false);
           }}
         >
-          <div className="bg-white border border-[#CFDABC] rounded-[6px] max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+          <div className="bg-white border border-[#CFDABC] rounded-[6px] max-w-5xl w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
             <div
-              className={`px-5 py-3 text-white flex items-center justify-between gap-3 ${
+              className={`px-3 sm:px-5 py-2.5 sm:py-3 text-white flex flex-wrap items-center justify-between gap-2 ${
                 isBlocked ? 'bg-[#A8271E]' : 'bg-[#265018]'
               }`}
             >
-              <div className="text-[14px] font-bold">
+              <div className="text-[13px] sm:text-[14px] font-bold leading-snug min-w-0 flex-1">
                 {isBlocked
-                  ? `BẢN XEM TRƯỚC KHÔNG HỢP LỆ — Hồ sơ ${dossier.site.ma_he} (Đang khóa xuất)`
-                  : `Xem trước Bản in PDF — Hồ sơ Điện sạch ${dossier.site.ma_he}`}
+                  ? `BẢN XEM TRƯỚC KHÔNG HỢP LỆ — Hồ sơ ${dossier.site.ma_he}`
+                  : `Xem trước Bản in PDF — Hồ sơ ${dossier.site.ma_he}`}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
                   disabled={isBlocked}
                   onClick={() => void handleExportPdf()}
-                  className={`px-3 py-1.5 text-[12px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 ${
+                  className={`px-2.5 sm:px-3 py-1.5 text-[11.5px] sm:text-[12px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     isBlocked
                       ? 'bg-white/20 text-white/75 cursor-not-allowed'
                       : 'bg-[#E59A1A] text-[#1D251A] cursor-pointer'
                   }`}
                 >
-                  {isBlocked ? <Lock className="w-3.5 h-3.5" /> : <Printer className="w-3.5 h-3.5" />}
-                  {isBlocked ? 'Đang khóa in chính thức' : 'Mở cửa sổ in / Lưu PDF'}
+                  {isBlocked ? <Lock className="w-3.5 h-3.5 shrink-0" /> : <Printer className="w-3.5 h-3.5 shrink-0" />}
+                  {isBlocked ? 'Đã khóa in' : 'In / Lưu PDF'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewOpen(false)}
                   aria-label="Đóng bản xem trước (Esc)"
-                  className="p-1 text-white/80 hover:text-white cursor-pointer"
+                  className="p-1.5 text-white/85 hover:text-white rounded-[4px] hover:bg-white/10 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-4 text-[12.5px]">
+            <div className="p-3.5 sm:p-5 overflow-y-auto space-y-4 text-[12.5px]">
               {isBlocked && (
                 <div className="bg-[#FDF0EF] border-2 border-[#C8372D] rounded-[4px] p-3.5 space-y-2 text-[#A8271E]">
                   <div className="text-[14px] font-extrabold tracking-wide uppercase">
@@ -916,23 +916,23 @@ export function DossierReportPage({
                   </div>
                 </div>
               )}
-              <div className="flex items-center justify-between border-b-2 border-[#2A581B] pb-3">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b-2 border-[#2A581B] pb-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <img
                     src="/greenfarm-logo.jpg"
                     alt="GreenFarm"
-                    className="w-11 h-11 rounded-full border border-[#CFDABC]"
+                    className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border border-[#CFDABC] shrink-0"
                   />
-                  <div>
-                    <div className="text-[18px] font-bold text-[#2A581B]">
+                  <div className="min-w-0">
+                    <div className="text-[17px] sm:text-[18px] font-bold text-[#2A581B]">
                       REC<span className="text-[#E59A1A]">x</span>change
                     </div>
-                    <div className="text-[11px] text-[#556250]">
+                    <div className="text-[10.5px] sm:text-[11px] text-[#556250] leading-snug">
                       HỒ SƠ BẰNG CHỨNG ĐIỆN SẠCH TỰ DÙNG (KHÔNG PHẢI CHỨNG CHỈ I-REC)
                     </div>
                   </div>
                 </div>
-                <div className="text-right text-[11.5px]">
+                <div className="text-left sm:text-right text-[11.5px] shrink-0">
                   <div className="font-bold">
                     {dossier.site.ten_nha_may} · {formatNum(dossier.site.cong_suat_kwp, 0)} kWp
                   </div>
@@ -998,10 +998,10 @@ export function DossierReportPage({
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-[11.5px] border-collapse">
+              <div className="overflow-x-auto -mx-1 px-1">
+                <table className="w-full min-w-[680px] text-[11.5px] border-collapse">
                   <thead>
-                    <tr className="bg-[#2A581B] text-white">
+                    <tr className="bg-[#2A581B] text-white whitespace-nowrap">
                       <th className="p-2 text-left">Ngày</th>
                       <th className="p-2 text-left">Giờ</th>
                       <th className="p-2 text-right">Tổng phát</th>
@@ -1020,8 +1020,8 @@ export function DossierReportPage({
                         r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
                       return (
                         <tr key={r.id} className={included ? '' : 'bg-[#FEFBF2]'}>
-                          <td className="p-1.5 font-mono">{formatDateVn(r.bat_dau)}</td>
-                          <td className="p-1.5 font-mono">
+                          <td className="p-1.5 font-mono whitespace-nowrap">{formatDateVn(r.bat_dau)}</td>
+                          <td className="p-1.5 font-mono whitespace-nowrap">
                             {formatHourRange(r.bat_dau, r.ket_thuc)}
                           </td>
                           <td className="p-1.5 text-right tabular-nums">

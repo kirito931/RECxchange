@@ -405,16 +405,36 @@ export function GreenFarmScene() {
       ctx.fillRect(0, 0, width, height);
 
       ctx.restore();
-      if (!prefersReduced) {
+      if (!prefersReduced && !document.hidden) {
+        rafId = window.requestAnimationFrame(draw);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!prefersReduced && !rafId) {
+        lastNow = performance.now();
         rafId = window.requestAnimationFrame(draw);
       }
     };
 
     img.onload = () => {
-      if (prefersReduced) draw(performance.now());
+      if (prefersReduced || document.hidden) draw(performance.now());
     };
-    rafId = window.requestAnimationFrame(draw);
-    return () => window.cancelAnimationFrame(rafId);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (!document.hidden) {
+      rafId = window.requestAnimationFrame(draw);
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   return (

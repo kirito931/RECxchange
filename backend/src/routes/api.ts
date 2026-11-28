@@ -106,25 +106,9 @@ apiRouter.post('/auth/login', async (req, res) => {
     return;
   }
 
-  const chosenRole: UserRole = parsed.data.role || 'nha_may';
-  const template = DEMO_USERS[chosenRole];
-  const token = issueSessionToken({
-    email: cleanEmail,
-    full_name: `${template.full_name} (${cleanEmail.split('@')[0]})`,
-    organization: template.organization,
-    role: chosenRole,
-    auth_mode: 'demo',
-  });
-  res.json({
-    token,
-    session: {
-      email: cleanEmail,
-      full_name: `${template.full_name} (${cleanEmail.split('@')[0]})`,
-      organization: template.organization,
-      role: chosenRole,
-      auth_mode: 'demo',
-      logged_in_at: new Date().toISOString(),
-    },
+  res.status(401).json({
+    error:
+      'Email không thuộc danh sách tài khoản được cấp quyền trên hệ thống. Vui lòng dùng tài khoản hợp lệ hoặc nút "Vào nhanh bản Demo".',
   });
 });
 
@@ -245,7 +229,9 @@ apiRouter.post('/telemetry', async (req, res) => {
   }
 });
 
-apiRouter.get('/simulator/device-credentials', async (_req, res) => {
+apiRouter.get('/simulator/device-credentials', async (req, res) => {
+  const actor = requireAuth(req, res, ['quan_tri']);
+  if (!actor) return;
   if (!requireDemoEnabled(res)) return;
   await store.syncFromSupabase();
   const dev = store.getDevice('GW01');
@@ -378,7 +364,9 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
   const actor = requireAuth(req, res, ['nha_may', 'quan_tri']);
   if (!actor) return;
 
-  const csvText = String(req.body?.csv || '').trim();
+  const csvText = String(req.body?.csv || '')
+    .replace(/^\uFEFF/, '')
+    .trim();
   const mucDuLieu = req.body?.muc_du_lieu === 'thang' ? 'thang' : 'gio';
   if (!csvText) {
     res.status(400).json({ error: 'Nội dung CSV đang trống.' });
@@ -1010,11 +998,14 @@ apiRouter.get('/dossier/export-csv', async (req, res) => {
     ].join(',');
   });
   const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+  const periodLabelVn = /^\d{4}-\d{2}$/.test(gateEval.selected_period)
+    ? `${gateEval.selected_period.slice(5)}/${gateEval.selected_period.slice(0, 4)}`
+    : gateEval.selected_period;
   await store.logAccess(
     actorRole,
     actorName,
     'export_csv',
-    `Xuất bảng sản lượng kỳ ${gateEval.selected_period} (${effective.length} dòng)`
+    `Xuất bảng sản lượng kỳ ${periodLabelVn} (${effective.length} dòng)`
   );
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader(

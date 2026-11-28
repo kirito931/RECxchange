@@ -22,6 +22,20 @@ const SAMPLE_EVN_CSV = `bat_dau,ket_thuc,tong_phat_kwh,ban_luoi_kwh,mua_luoi_kwh
 2026-02-01T09:00:00+07:00,2026-02-01T10:00:00+07:00,250.5,24.2,98.0,24.5,inverter_api,cong_to
 2026-02-01T10:00:00+07:00,2026-02-01T11:00:00+07:00,312.0,30.0,91.5,34.8,inverter_api,cong_to`;
 
+function extractPeriodYm(label: string): string | null {
+  const mMy = label.match(/(?:^|\D)(\d{1,2})[/-](20\d{2})(?:\D|$)/);
+  if (mMy) {
+    const mm = Number(mMy[1]);
+    if (mm >= 1 && mm <= 12) return `${mMy[2]}-${String(mm).padStart(2, '0')}`;
+  }
+  const yMm = label.match(/(?:^|\D)(20\d{2})[/-](\d{1,2})(?:\D|$)/);
+  if (yMm) {
+    const mm = Number(yMm[2]);
+    if (mm >= 1 && mm <= 12) return `${yMm[1]}-${String(mm).padStart(2, '0')}`;
+  }
+  return null;
+}
+
 export function ReconciliationPage({
   dashboard,
   role,
@@ -57,6 +71,9 @@ export function ReconciliationPage({
   const [kyChot, setKyChot] = useState(dashboard.monthly_bill.ky_chot);
   const [soBienBanEvn, setSoBienBanEvn] = useState(dashboard.monthly_bill.so_bien_ban_evn || '');
   const [billErr, setBillErr] = useState<string | null>(null);
+  const [selectedBillYm, setSelectedBillYm] = useState<string | null>(() =>
+    extractPeriodYm(dashboard.monthly_bill.ky_chot)
+  );
   const [billOverride, setBillOverride] = useState(dashboard.monthly_bill);
   const [busy, setBusy] = useState(false);
 
@@ -64,13 +81,20 @@ export function ReconciliationPage({
     setThreshold(dashboard.site.nguong_lech_pct);
   }, [dashboard.site.nguong_lech_pct]);
 
+  // Giữ đúng kỳ EVN đang chọn khi dashboard refresh (chỉ fallback về mặc định nếu kỳ đó bị xóa sau Reset)
   useEffect(() => {
-    setBillOverride(dashboard.monthly_bill);
-    setEvnExport(String(dashboard.monthly_bill.evn_ban_luoi_kwh));
-    setEvnImport(String(dashboard.monthly_bill.evn_mua_luoi_kwh));
-    setKyChot(dashboard.monthly_bill.ky_chot);
-    setSoBienBanEvn(dashboard.monthly_bill.so_bien_ban_evn || '');
-  }, [dashboard.monthly_bill.ngay_cap_nhat]);
+    const byPeriod = dashboard.monthly_bills_by_period;
+    const matched = selectedBillYm && byPeriod ? byPeriod[selectedBillYm] : undefined;
+    const nextBill = matched || dashboard.monthly_bill;
+    setBillOverride(nextBill);
+    if (!matched) {
+      setSelectedBillYm(extractPeriodYm(nextBill.ky_chot));
+      setEvnExport(String(nextBill.evn_ban_luoi_kwh));
+      setEvnImport(String(nextBill.evn_mua_luoi_kwh));
+      setKyChot(nextBill.ky_chot);
+      setSoBienBanEvn(nextBill.so_bien_ban_evn || '');
+    }
+  }, [dashboard.monthly_bill, dashboard.monthly_bills_by_period, selectedBillYm]);
 
   const flaggedRecords = dashboard.effective_hourly.filter(
     (r) => r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh'
@@ -241,6 +265,7 @@ export function ReconciliationPage({
         kyChot.trim(),
         soBienBanEvn.trim()
       );
+      setSelectedBillYm(extractPeriodYm(updated.ky_chot));
       setBillOverride(updated);
       onRefresh();
       onNotify(
@@ -298,10 +323,10 @@ export function ReconciliationPage({
         ].map((item) => (
           <div key={item.step} className="bg-white border border-[#CFDABC] rounded-[4px] p-3.5">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 bg-[#2A581B] text-white rounded-[3px]">
+              <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 bg-[#2A581B] text-white rounded-[3px] whitespace-nowrap shrink-0">
                 BƯỚC {item.step}
               </span>
-              <span className="text-[13px] font-bold text-[#1D251A]">{item.title}</span>
+              <span className="text-[13px] font-bold text-[#1D251A] leading-snug">{item.title}</span>
             </div>
             <p className="mt-1.5 text-[11.5px] text-[#556250] leading-relaxed">{item.desc}</p>
           </div>
@@ -585,7 +610,7 @@ export function ReconciliationPage({
                         <input
                           value={evidence}
                           onChange={(e) => setEvidence(e.target.value)}
-                          placeholder="VD: Biên bản vận hành 15/01/2027 + ảnh chụp công tơ EVN"
+                          placeholder="VD: Biên bản vận hành 15/01/2026 + ảnh chụp công tơ EVN"
                           className="w-full px-3 py-2 text-[12.5px] bg-white border border-[#CFDABC] rounded-[4px]"
                         />
                       </div>
@@ -648,6 +673,7 @@ export function ReconciliationPage({
                         key={ym}
                         type="button"
                         onClick={() => {
+                          setSelectedBillYm(ym);
                           setBillOverride(b);
                           setKyChot(b.ky_chot);
                           setSoBienBanEvn(b.so_bien_ban_evn || '');

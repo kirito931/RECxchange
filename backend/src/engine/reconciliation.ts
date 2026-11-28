@@ -405,7 +405,14 @@ export function evaluateReadinessGates(
   const evnGatePassed = Boolean(has_evn_bill_for_period && matchedBill?.dat_nguong_2pct);
 
   const slotCheck = checkHourSlotIntegrity(period_effective);
-  const physicalAnomalies = effective.filter((r) => r.trang_thai === 'bat_thuong_vat_ly');
+  const periodPhysicalAnomalies = period_effective.filter(
+    (r) => r.trang_thai === 'bat_thuong_vat_ly'
+  );
+  const otherPeriodAnomalies = effective.filter(
+    (r) =>
+      r.trang_thai === 'bat_thuong_vat_ly' &&
+      extractVnYearMonth(r.bat_dau) !== selected_period
+  );
 
   const gates: ReadinessGate[] = [
     {
@@ -439,11 +446,13 @@ export function evaluateReadinessGates(
     {
       id: 'no_physical_anomaly',
       label: 'Không có giờ bất thường vật lý',
-      passed: physicalAnomalies.length === 0,
+      passed: periodPhysicalAnomalies.length === 0,
       detail:
-        physicalAnomalies.length === 0
-          ? 'Không phát hiện khung giờ vi phạm giới hạn vật lý'
-          : `Còn ${physicalAnomalies.length} khung giờ bất thường vật lý chưa được nạp bản thay thế`,
+        periodPhysicalAnomalies.length === 0
+          ? otherPeriodAnomalies.length > 0
+            ? `Kỳ ${formatYmLabel(selected_period)} không có bất thường vật lý (lưu ý: còn ${otherPeriodAnomalies.length} giờ bất thường ở kỳ khác)`
+            : `Kỳ ${formatYmLabel(selected_period)} không phát hiện khung giờ vi phạm giới hạn vật lý`
+          : `Kỳ ${formatYmLabel(selected_period)} còn ${periodPhysicalAnomalies.length} khung giờ bất thường vật lý chưa được nạp bản thay thế`,
     },
   ];
 

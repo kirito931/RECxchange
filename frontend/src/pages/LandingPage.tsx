@@ -175,17 +175,23 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                 </a>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 max-w-xl">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 max-w-[600px]">
                 <div className="bg-white/82 backdrop-blur-md border border-white/75 shadow-sm rounded-[8px] p-3.5">
-                  <div className="text-[17px] font-bold text-[#2A581B] tabular-nums">100 kWp – 1 MWp</div>
+                  <div className="text-[15.5px] sm:text-[16px] font-bold text-[#2A581B] tabular-nums whitespace-nowrap">
+                    100 kWp – 1 MWp
+                  </div>
                   <div className="text-[11px] text-[#455540] mt-0.5">Nhà máy xuất khẩu</div>
                 </div>
                 <div className="bg-white/82 backdrop-blur-md border border-white/75 shadow-sm rounded-[8px] p-3.5">
-                  <div className="text-[17px] font-bold text-[#2A581B] tabular-nums">3 nguồn độc lập</div>
+                  <div className="text-[15.5px] sm:text-[16px] font-bold text-[#2A581B] tabular-nums whitespace-nowrap">
+                    3 nguồn độc lập
+                  </div>
                   <div className="text-[11px] text-[#455540] mt-0.5">Inverter · EVN · IoT</div>
                 </div>
                 <div className="bg-white/82 backdrop-blur-md border border-white/75 shadow-sm rounded-[8px] p-3.5">
-                  <div className="text-[17px] font-bold text-[#C8820E] tabular-nums">0,681 tCO₂/MWh</div>
+                  <div className="text-[15.5px] sm:text-[16px] font-bold text-[#C8820E] tabular-nums whitespace-nowrap">
+                    0,681 tCO₂/MWh
+                  </div>
                   <div className="text-[11px] text-[#455540] mt-0.5">Hệ số lưới VN 2024</div>
                 </div>
               </div>

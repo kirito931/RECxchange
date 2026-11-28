@@ -71,7 +71,7 @@ export function Sidebar({
             <div className="text-[19px] font-bold tracking-tight text-white truncate">
               REC<span className="text-[#F2A922]">x</span>change
             </div>
-            <div className="text-[10px] uppercase tracking-[0.08em] text-[#B8D49E] font-medium truncate">
+            <div className="text-[9.5px] uppercase tracking-[0.03em] text-[#B8D49E] font-medium truncate">
               MRV Điện Sạch · GreenFarm
             </div>
           </div>

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
-import { issueSessionToken, verifySessionToken } from '../crypto/authToken.js';
+import express from 'express';
+import { DEMO_USERS, issueSessionToken, verifySessionToken } from '../crypto/authToken.js';
 import {
   canonicalizeTelemetryFixed2,
   computeHourlyRecordHash,
@@ -17,7 +19,9 @@ import {
   reconcileMonthlyBill,
   runAntiTamper201010Test,
 } from '../engine/reconciliation.js';
+import { apiRouter } from '../routes/api.js';
 import { createSeedSnapshot } from '../storage/seed.js';
+import { store } from '../storage/store.js';
 
 test('ECDSA P-256: Ký & xác minh đúng chuẩn Canonical JSON và dự phòng ESP32 %.2f', () => {
   const { publicKeyPem, privateKeyPem } = generateDeviceKeyPair();
@@ -68,16 +72,16 @@ test('Chống giả mạo Token nâng quyền (sửa role trong Bearer Token ph�
 });
 
 test('Chặn giờ lẻ 09:30-10:30, kiểm tra mốc tròn 1 giờ & bất thường vật lý không tính tự dùng', () => {
-  assert.equal(isWholeOneHourSlot('2027-01-16T09:00:00+07:00', '2027-01-16T10:00:00+07:00'), true);
-  assert.equal(isWholeOneHourSlot('2027-01-16T09:30:00+07:00', '2027-01-16T10:30:00+07:00'), false);
-  assert.equal(isWholeOneHourSlot('2027-01-16T09:00:00+07:00', '2027-01-16T11:00:00+07:00'), false);
+  assert.equal(isWholeOneHourSlot('2026-01-16T09:00:00+07:00', '2026-01-16T10:00:00+07:00'), true);
+  assert.equal(isWholeOneHourSlot('2026-01-16T09:30:00+07:00', '2026-01-16T10:30:00+07:00'), false);
+  assert.equal(isWholeOneHourSlot('2026-01-16T09:00:00+07:00', '2026-01-16T11:00:00+07:00'), false);
 
   const seed = createSeedSnapshot();
   const anomaly = reconcileHourlyRecord(
     {
       ma_he: seed.site.ma_he,
-      bat_dau: '2027-01-16T12:00:00+07:00',
-      ket_thuc: '2027-01-16T13:00:00+07:00',
+      bat_dau: '2026-01-16T12:00:00+07:00',
+      ket_thuc: '2026-01-16T13:00:00+07:00',
       tong_phat_kwh: 900,
       ban_luoi_kwh: 50,
       mua_luoi_kwh: 20,
@@ -95,8 +99,8 @@ test('Chặn giờ lẻ 09:30-10:30, kiểm tra mốc tròn 1 giờ & bất thư
   const missingIot = reconcileHourlyRecord(
     {
       ma_he: seed.site.ma_he,
-      bat_dau: '2027-01-16T10:00:00+07:00',
-      ket_thuc: '2027-01-16T11:00:00+07:00',
+      bat_dau: '2026-01-16T10:00:00+07:00',
+      ket_thuc: '2026-01-16T11:00:00+07:00',
       tong_phat_kwh: 100,
       ban_luoi_kwh: 25,
       mua_luoi_kwh: 50,
@@ -241,4 +245,125 @@ test('Scope 2 chuẩn GHG Protocol, phân biệt giả định I-REC & giới h�
   assert.equal(serialized.includes('blockchain'), false);
   assert.equal(serialized.includes('energytag'), false);
   assert.equal(serialized.includes('đúc chứng chỉ'), false);
+});
+
+test('Cổng #4 lọc theo kỳ: bất thường vật lý ở 02/2026 khóa 02/2026 nhưng không khóa ngược 01/2026 đã sạch', () => {
+  const seed = createSeedSnapshot();
+  const lastJan = seed.hourly_records[seed.hourly_records.length - 1];
+  const febAnomalyCore = reconcileHourlyRecord(
+    {
+      ma_he: seed.site.ma_he,
+      bat_dau: '2026-02-02T12:00:00+07:00',
+      ket_thuc: '2026-02-02T13:00:00+07:00',
+      tong_phat_kwh: 900,
+      ban_luoi_kwh: 50,
+      mua_luoi_kwh: 20,
+      giam_sat_ban_luoi_kwh: 50,
+      nguon_tong_phat: 'inverter_api',
+      nguon_ban_luoi: 'cong_to',
+    },
+    seed.site
+  );
+  const febAnomalyRec = {
+    ...febAnomalyCore,
+    id: 14,
+    chain_index: lastJan.chain_index + 1,
+    prev_hash: lastJan.record_hash,
+    record_hash: computeHourlyRecordHash(febAnomalyCore, lastJan.record_hash),
+    created_at: new Date().toISOString(),
+  };
+  const combined = [...seed.hourly_records, febAnomalyRec];
+
+  const janDossier = buildDossierReport(
+    seed.site,
+    combined,
+    seed.hash_anchors,
+    seed.monthly_bill,
+    { periodYm: '2026-01' }
+  );
+  assert.equal(janDossier.export_blocked, false);
+  const janGate4 = janDossier.readiness_gates.find((g) => g.id === 'no_physical_anomaly');
+  assert.equal(janGate4?.passed, true);
+  assert.equal(janGate4?.detail.includes('ở kỳ khác'), true);
+
+  const febDossier = buildDossierReport(
+    seed.site,
+    combined,
+    seed.hash_anchors,
+    seed.monthly_bill,
+    { periodYm: '2026-02' }
+  );
+  assert.equal(febDossier.export_blocked, true);
+  assert.equal(febDossier.readiness_gates.find((g) => g.id === 'no_physical_anomaly')?.passed, false);
+});
+
+test('Bảo mật API v3.1: chặn email lạ leo quyền quan_tri, khóa device-credentials, xử lý UTF-8 BOM CSV & hạn link kiểm toán', async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/v1', apiRouter);
+
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}/api/v1`;
+
+  try {
+    // 1. Email lạ gửi role: "quan_tri" phải bị từ chối 401
+    const badLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'attacker@evil.vn', password: 'anypassword', role: 'quan_tri' }),
+    });
+    assert.equal(badLogin.status, 401);
+
+    // 2. GET /simulator/device-credentials không token -> 401; token nha_may -> 403
+    const unauthCreds = await fetch(`${baseUrl}/simulator/device-credentials`);
+    assert.equal(unauthCreds.status, 401);
+
+    const factoryToken = issueSessionToken({
+      email: DEMO_USERS.nha_may.email,
+      full_name: DEMO_USERS.nha_may.full_name,
+      organization: DEMO_USERS.nha_may.organization,
+      role: 'nha_may',
+      auth_mode: 'demo',
+    });
+    const factoryCreds = await fetch(`${baseUrl}/simulator/device-credentials`, {
+      headers: { Authorization: `Bearer ${factoryToken}` },
+    });
+    assert.equal(factoryCreds.status, 403);
+
+    // 3. CSV có UTF-8 BOM (\uFEFF) ở đầu vẫn nhận diện đúng tiêu đề (báo lỗi giờ lẻ thay vì thiếu cột)
+    const bomCsv =
+      '\uFEFFbat_dau,ket_thuc,tong_phat_kwh,ban_luoi_kwh,mua_luoi_kwh,giam_sat_ban_luoi_kwh\n' +
+      '2026-02-01T09:30:00+07:00,2026-02-01T10:30:00+07:00,120,10,40,10';
+    const bomRes = await fetch(`${baseUrl}/reconciliation/import-csv`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${factoryToken}`,
+      },
+      body: JSON.stringify({ csv: bomCsv, muc_du_lieu: 'gio' }),
+    });
+    assert.equal(bomRes.status, 400);
+    const bomJson = (await bomRes.json()) as { error: string };
+    assert.equal(bomJson.error.includes('Không chấp nhận giờ lẻ'), true);
+
+    // 4. Link kiểm toán hết hạn phải bị store.getAuditLink() từ chối
+    const snap = store.getSnapshot();
+    const expiredToken = 'audit-expired-unit-test';
+    snap.audit_links.push({
+      token: expiredToken,
+      ma_he: snap.site.ma_he,
+      label: 'Link đã hết hạn',
+      created_by: 'test',
+      expires_at: '2020-01-01T00:00:00.000Z',
+      is_active: true,
+      created_at: '2020-01-01T00:00:00.000Z',
+    });
+    assert.equal(store.getAuditLink(expiredToken), undefined);
+    snap.audit_links.pop();
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

@@ -931,7 +931,12 @@ class RecxStore {
   }
 
   public getAuditLink(token: string): AuditLink | undefined {
-    return this.state.audit_links.find((l) => l.token === token && l.is_active);
+    const now = Date.now();
+    return this.state.audit_links.find((l) => {
+      if (l.token !== token || !l.is_active) return false;
+      const exp = Date.parse(l.expires_at);
+      return Number.isNaN(exp) || exp > now;
+    });
   }
 
   public async logAccess(

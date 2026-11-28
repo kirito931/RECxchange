@@ -286,7 +286,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
 
           <div className="h-[300px] sm:h-[340px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 24, right: 8, left: -10, bottom: 4 }}>
+              <BarChart data={chartData} margin={{ top: 24, right: 8, left: 0, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E6EDD9" />
                 <XAxis
                   dataKey="label"
@@ -299,7 +299,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                   axisLine={false}
                   tickLine={false}
                   unit=" kWh"
-                  width={64}
+                  width={76}
                 />
                 <Tooltip
                   cursor={{ fill: '#EEF4E4' }}
