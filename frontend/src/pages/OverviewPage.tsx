@@ -27,6 +27,8 @@ import {
   formatDateVn,
   formatHourLabel,
   formatNum,
+  isManualReplacement,
+  recordStatusDisplay,
 } from '../lib/format';
 import type { DashboardPayload, NavTab, UserRole } from '../types/recx';
 
@@ -76,10 +78,14 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
           .toFixed(1)
       )
     : 0;
-  const activeMatched3 = activeRows.filter(
-    (r) =>
-      (r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh') &&
-      r.giam_sat_ban_luoi_kwh !== null
+  const activeAutoMatched3 = activeRows.filter(
+    (r) => r.trang_thai === 'dat' && !isManualReplacement(r) && r.giam_sat_ban_luoi_kwh !== null
+  ).length;
+  const activeExplainedCount = activeRows.filter(
+    (r) => r.trang_thai === 'da_giai_trinh' && !isManualReplacement(r)
+  ).length;
+  const activeManualCount = activeRows.filter(
+    (r) => isManualReplacement(r) && (r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh')
   ).length;
   const activeFlagged = activeRows.filter(
     (r) => r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh'
@@ -88,6 +94,19 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
   const chartData = activeRows.map((r) => {
     const dStr = formatDateVn(r.bat_dau);
     const hStr = formatHourLabel(r.bat_dau);
+    const isManual = isManualReplacement(r);
+    const isExplained = r.trang_thai === 'da_giai_trinh' && !isManual;
+    const isFlagged = r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh';
+    const barColor =
+      r.trang_thai === 'bat_thuong_vat_ly' || r.trang_thai === 'thieu_du_lieu'
+        ? '#C8372D'
+        : isFlagged
+          ? '#E59A1A'
+          : isManual
+            ? '#7C5CBF'
+            : isExplained
+              ? '#2B8A7E'
+              : '#68A82E';
     return {
       label: showDateInAxis ? `${dStr.slice(0, 5)} ${hStr}` : hStr,
       hourLabel: hStr,
@@ -96,7 +115,11 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
       tu_dung_kwh: r.tu_dung_kwh ?? 0,
       ban_luoi_kwh: r.ban_luoi_kwh ?? 0,
       giam_sat_kwh: r.giam_sat_ban_luoi_kwh ?? 0,
-      flagged: r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh',
+      flagged: isFlagged,
+      isManual,
+      isExplained,
+      barColor,
+      statusLabel: recordStatusDisplay(r).label,
       trang_thai: r.trang_thai,
       lech_pct: r.lech_nguon_pct,
     };
@@ -160,13 +183,25 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
         </div>
 
         <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#68A82E] rounded-[4px] p-4">
-          <div className="text-[12px] font-medium text-[#556250]">Giờ khớp đủ 3 nguồn</div>
+          <div className="text-[12px] font-medium text-[#556250]">Giờ khớp 3 nguồn (tự động)</div>
           <div className="mt-1.5 text-[26px] sm:text-[28px] font-bold tracking-tight text-[#2A581B] tabular-nums leading-none">
-            {activeMatched3}{' '}
+            {activeAutoMatched3}{' '}
             <span className="text-[17px] text-[#7D8C75] font-semibold">/ {activeRows.length}</span>
           </div>
           <div className="mt-2 text-[11.5px] text-[#556250]">
-            Inverter · Công tơ EVN · Bộ giám sát IoT
+            {activeExplainedCount > 0 || activeManualCount > 0 ? (
+              <span className="font-medium text-[#354430]">
+                {activeExplainedCount > 0 ? `${activeExplainedCount} giải trình` : ''}
+                {activeExplainedCount > 0 && activeManualCount > 0 ? ' · ' : ''}
+                {activeManualCount > 0 ? (
+                  <span className="text-[#6B46C1] font-semibold">
+                    {activeManualCount} nhập tay thay thế
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              'Inverter · Công tơ EVN · Bộ giám sát IoT'
+            )}
           </div>
         </div>
 
@@ -294,32 +329,31 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                             {formatNum(d.ban_luoi_kwh, 1)} / {formatNum(d.giam_sat_kwh, 1)} kWh
                           </span>
                         </div>
-                        {d.flagged && (
-                          <div className="pt-1 text-[#F6BE58] font-semibold">
-                            ⚑{' '}
-                            {d.trang_thai === 'bat_thuong_vat_ly'
-                              ? 'Bất thường vật lý — loại khỏi hồ sơ'
-                              : d.trang_thai === 'thieu_du_lieu'
-                                ? 'Thiếu dữ liệu nguồn'
-                                : `Bị gắn cờ: lệch nguồn ${formatNum(d.lech_pct, 1)}%`}
-                          </div>
-                        )}
+                        <div className="pt-1 border-t border-white/15 text-[11.5px] font-semibold">
+                          {d.flagged ? (
+                            <span className="text-[#F6BE58]">
+                              ⚑{' '}
+                              {d.trang_thai === 'bat_thuong_vat_ly'
+                                ? 'Bất thường vật lý — loại khỏi hồ sơ'
+                                : d.trang_thai === 'thieu_du_lieu'
+                                  ? 'Thiếu dữ liệu nguồn — loại khỏi hồ sơ'
+                                  : `Bị gắn cờ: lệch nguồn ${formatNum(d.lech_pct, 1)}%`}
+                            </span>
+                          ) : d.isManual ? (
+                            <span className="text-[#D4BBFF]">◆ {d.statusLabel}</span>
+                          ) : d.isExplained ? (
+                            <span className="text-[#7DE2D1]">✓ {d.statusLabel}</span>
+                          ) : (
+                            <span className="text-[#9CE25B]">✓ {d.statusLabel}</span>
+                          )}
+                        </div>
                       </div>
                     );
                   }}
                 />
                 <Bar dataKey="tong_phat_kwh" radius={[2, 2, 0, 0]} maxBarSize={38}>
                   {chartData.map((entry, idx) => (
-                    <Cell
-                      key={`bar-${idx}`}
-                      fill={
-                        entry.trang_thai === 'bat_thuong_vat_ly'
-                          ? '#C8372D'
-                          : entry.flagged
-                            ? '#E59A1A'
-                            : '#68A82E'
-                      }
-                    />
+                    <Cell key={`bar-${idx}`} fill={entry.barColor} />
                   ))}
                   <LabelList
                     dataKey="flagged"
@@ -349,18 +383,26 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
           </div>
 
           <div className="mt-3 pt-3 border-t border-[#E5ECD9] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#556250]">
-            <div className="flex flex-wrap items-center gap-4">
-              <span className="inline-flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3.5">
+              <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-[#68A82E] rounded-[2px] inline-block" />
-                Khớp đủ nguồn
+                Khớp 3 nguồn (tự động)
               </span>
-              <span className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 bg-[#2B8A7E] rounded-[2px] inline-block" />
+                Đã giải trình
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-3 bg-[#7C5CBF] rounded-[2px] inline-block" />
+                Nhập tay thay thế
+              </span>
+              <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-[#E59A1A] rounded-[2px] inline-block" />
-                Lệch nguồn (cần giải trình)
+                Lệch nguồn
               </span>
-              <span className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-[#C8372D] rounded-[2px] inline-block" />
-                Bất thường vật lý
+                Bất thường / Thiếu nguồn
               </span>
             </div>
             <span className="font-mono text-[11px] text-[#2A581B]">

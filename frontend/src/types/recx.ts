@@ -201,6 +201,7 @@ export interface DashboardPayload {
   raw_telemetry_logs: RawTelemetryLog[];
   hash_anchors: HashAnchor[];
   monthly_bill: MonthlyBillSummary;
+  monthly_bills_by_period?: Record<string, MonthlyBillSummary>;
   chain_integrity: ChainVerificationResult;
   tampered_simulation: {
     active: boolean;
@@ -285,6 +286,8 @@ export interface DossierReport {
     tu_dung_tu_thiet_bi_kwh: number;
     tu_dung_nhap_tay_kwh: number;
     so_gio_nhap_tay: number;
+    ty_le_nhap_tay_pct?: number;
+    canh_bao_ty_le_nhap_tay?: boolean;
     phat_thai_tai_cho_tco2: number;
     tham_chieu_phat_thai_luoi_tranh_duoc_tco2: number;
     ghi_chu: string;

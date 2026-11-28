@@ -635,6 +635,20 @@ export function DossierReportPage({
           </h3>
         </div>
 
+        {dossier.on_site_renewable.canh_bao_ty_le_nhap_tay && (
+          <div className="bg-[#FEF6E4] border border-[#E5C17A] border-l-[4px] border-l-[#E59A1A] rounded-[4px] px-3.5 py-2.5 flex items-start gap-2 text-[12px] text-[#8A5004]">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#C8820E]" />
+            <span>
+              <strong>Lưu ý kiểm toán — Tỷ lệ số liệu nhập tay cao:</strong> Phần nhập tay thay thế
+              không có chữ ký thiết bị chiếm{' '}
+              <strong>{formatNum(dossier.on_site_renewable.ty_le_nhap_tay_pct ?? 0, 1)}%</strong>{' '}
+              ({formatNum(dossier.on_site_renewable.tu_dung_nhap_tay_kwh, 1)} kWh /{' '}
+              {dossier.on_site_renewable.so_gio_nhap_tay} giờ), vượt ngưỡng khuyến nghị 10%. Đề nghị
+              kiểm toán viên đối chiếu kỹ biên bản công tơ gốc cho các giờ này.
+            </span>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="border border-[#B8D496] bg-[#EEF4E4] rounded-[4px] p-4">
             <div className="text-[11.5px] uppercase font-semibold text-[#2A581B]">
@@ -659,7 +673,8 @@ export function DossierReportPage({
                 <div>
                   • Nhập tay thay thế (không chữ ký TB):{' '}
                   <strong>{formatNum(dossier.on_site_renewable.tu_dung_nhap_tay_kwh, 1)} kWh</strong>{' '}
-                  ({dossier.on_site_renewable.so_gio_nhap_tay} giờ)
+                  ({dossier.on_site_renewable.so_gio_nhap_tay} giờ ·{' '}
+                  {formatNum(dossier.on_site_renewable.ty_le_nhap_tay_pct ?? 0, 1)}%)
                 </div>
               </div>
             )}

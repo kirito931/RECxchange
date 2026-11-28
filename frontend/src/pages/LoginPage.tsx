@@ -349,7 +349,7 @@ export function LoginPage({
               <ShieldCheck className="w-3.5 h-3.5 text-[#2A581B]" />
               Xác thực phiên ký số · Phân quyền 4 nhóm
             </span>
-            <span className="font-mono font-semibold text-[#2A581B]">v2.6</span>
+            <span className="font-mono font-semibold text-[#2A581B]">v2.7</span>
           </div>
         </div>
       </div>

@@ -7,6 +7,7 @@ import { env, isSupabaseConfigured } from '../config/env.js';
 import { GENESIS_HASH, computeHourlyRecordHash } from '../crypto/signing.js';
 import {
   buildHourlySlotKey,
+  extractPeriodYearMonth,
   getEffectiveHourlyRecords,
   reconcileHourlyRecord,
   reconcileMonthlyBill,
@@ -145,9 +146,10 @@ class RecxStore {
         return;
       }
 
-      // Đọc trạng thái runtime chung (demo_mode, tampered_simulation, demo_private_key, monthly_bill_doc) từ Supabase
+      // Đọc trạng thái runtime chung (demo_mode, tampered_simulation, demo_private_key, monthly_bill_doc, monthly_bills_by_period) từ Supabase
       let savedDemoPrivKey: string | undefined;
       let savedBillDocNo: string | undefined;
+      let savedBillsByPeriod: Record<string, MonthlyBillSummary> | undefined;
       if (!rtRes.error && Array.isArray(rtRes.data)) {
         for (const row of rtRes.data) {
           if (row.key === 'demo_mode' && row.value) {
@@ -158,6 +160,8 @@ class RecxStore {
             savedDemoPrivKey = String(row.value.pem);
           } else if (row.key === 'monthly_bill_doc' && row.value?.so_bien_ban_evn) {
             savedBillDocNo = String(row.value.so_bien_ban_evn);
+          } else if (row.key === 'monthly_bills_by_period' && row.value && typeof row.value === 'object') {
+            savedBillsByPeriod = row.value as Record<string, MonthlyBillSummary>;
           }
         }
       }
@@ -215,26 +219,49 @@ class RecxStore {
         this.state.hourly_records = freshHourly;
       }
 
+      const rebuiltByPeriod: Record<string, MonthlyBillSummary> = {};
+      if (savedBillsByPeriod) {
+        for (const [ym, b] of Object.entries(savedBillsByPeriod)) {
+          if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(ym) || !b) continue;
+          rebuiltByPeriod[ym] = reconcileMonthlyBill(
+            this.state.hourly_records,
+            Number(b.evn_ban_luoi_kwh),
+            Number(b.evn_mua_luoi_kwh),
+            b.ky_chot,
+            b.so_bien_ban_evn || ''
+          );
+        }
+      }
+
       if (!billRes.error && billRes.data) {
         const docMatch = String(billRes.data.ghi_chu || '').match(/\[Biên bản EVN:\s*([^\]]+)\]/);
         const docNo =
           savedBillDocNo || docMatch?.[1]?.trim() || this.state.monthly_bill.so_bien_ban_evn || 'BB-EVN-BD-2026-0115';
-        this.state.monthly_bill = reconcileMonthlyBill(
+        const primaryBill = reconcileMonthlyBill(
           this.state.hourly_records,
           Number(billRes.data.evn_ban_luoi_kwh),
           Number(billRes.data.evn_mua_luoi_kwh),
           billRes.data.ky_chot,
           docNo
         );
+        const ym = extractPeriodYearMonth(primaryBill.ky_chot);
+        if (ym && !rebuiltByPeriod[ym]) {
+          rebuiltByPeriod[ym] = primaryBill;
+        }
+        this.state.monthly_bill = rebuiltByPeriod['2026-01'] || primaryBill;
       } else {
-        this.state.monthly_bill = reconcileMonthlyBill(
+        const fallbackBill = reconcileMonthlyBill(
           this.state.hourly_records,
           this.state.monthly_bill.evn_ban_luoi_kwh,
           this.state.monthly_bill.evn_mua_luoi_kwh,
           this.state.monthly_bill.ky_chot,
           savedBillDocNo || this.state.monthly_bill.so_bien_ban_evn || 'BB-EVN-BD-2026-0115'
         );
+        const ym = extractPeriodYearMonth(fallbackBill.ky_chot);
+        if (ym && !rebuiltByPeriod[ym]) rebuiltByPeriod[ym] = fallbackBill;
+        this.state.monthly_bill = rebuiltByPeriod['2026-01'] || fallbackBill;
       }
+      this.state.monthly_bills_by_period = rebuiltByPeriod;
 
       if (!rawRes.error && Array.isArray(rawRes.data)) {
         this.state.raw_telemetry_logs = rawRes.data
@@ -422,6 +449,7 @@ class RecxStore {
         updated_at: seed.monthly_bill.ngay_cap_nhat,
       }),
       this.saveRuntimeKey('monthly_bill_doc', { so_bien_ban_evn: seed.monthly_bill.so_bien_ban_evn }),
+      this.saveRuntimeKey('monthly_bills_by_period', seed.monthly_bills_by_period),
       this.saveRuntimeKey('demo_mode', seed.demo_mode),
       this.saveRuntimeKey('tampered_simulation', seed.tampered_simulation),
     ]);
@@ -674,14 +702,30 @@ class RecxStore {
       created_at: new Date().toISOString(),
     };
     this.state.hourly_records.push(record);
-    // Tự động tính lại Bước 4 (biên bản chốt EVN) ngay sau khi thêm bản ghi mới!
-    this.state.monthly_bill = reconcileMonthlyBill(
-      this.state.hourly_records,
-      this.state.monthly_bill.evn_ban_luoi_kwh,
-      this.state.monthly_bill.evn_mua_luoi_kwh,
-      this.state.monthly_bill.ky_chot,
-      this.state.monthly_bill.so_bien_ban_evn
-    );
+    // Tự động tính lại Bước 4 cho TẤT CẢ các kỳ đã lưu biên bản EVN ngay sau khi thêm bản ghi mới!
+    const refreshedBills: Record<string, MonthlyBillSummary> = {};
+    const existingMap = this.state.monthly_bills_by_period || {};
+    for (const [ym, b] of Object.entries(existingMap)) {
+      refreshedBills[ym] = reconcileMonthlyBill(
+        this.state.hourly_records,
+        b.evn_ban_luoi_kwh,
+        b.evn_mua_luoi_kwh,
+        b.ky_chot,
+        b.so_bien_ban_evn
+      );
+    }
+    const primaryYm = extractPeriodYearMonth(this.state.monthly_bill.ky_chot) || '2026-01';
+    if (!refreshedBills[primaryYm]) {
+      refreshedBills[primaryYm] = reconcileMonthlyBill(
+        this.state.hourly_records,
+        this.state.monthly_bill.evn_ban_luoi_kwh,
+        this.state.monthly_bill.evn_mua_luoi_kwh,
+        this.state.monthly_bill.ky_chot,
+        this.state.monthly_bill.so_bien_ban_evn
+      );
+    }
+    this.state.monthly_bills_by_period = refreshedBills;
+    this.state.monthly_bill = refreshedBills[primaryYm];
     this.persistLocal();
 
     if (this.supabase) {
@@ -714,18 +758,21 @@ class RecxStore {
         .maybeSingle();
       if (data?.id) record.id = Number(data.id);
 
-      await this.supabase.from('monthly_bills').upsert({
-        ma_he: this.state.site.ma_he,
-        ky_chot: this.state.monthly_bill.ky_chot,
-        evn_ban_luoi_kwh: this.state.monthly_bill.evn_ban_luoi_kwh,
-        evn_mua_luoi_kwh: this.state.monthly_bill.evn_mua_luoi_kwh,
-        he_thong_ban_luoi_kwh: this.state.monthly_bill.he_thong_ban_luoi_kwh,
-        he_thong_mua_luoi_kwh: this.state.monthly_bill.he_thong_mua_luoi_kwh,
-        sai_lech_pct: this.state.monthly_bill.sai_lech_pct,
-        dat_nguong_2pct: this.state.monthly_bill.dat_nguong_2pct,
-        ghi_chu: this.state.monthly_bill.ghi_chu,
-        updated_at: this.state.monthly_bill.ngay_cap_nhat,
-      });
+      await Promise.all([
+        this.supabase.from('monthly_bills').upsert({
+          ma_he: this.state.site.ma_he,
+          ky_chot: this.state.monthly_bill.ky_chot,
+          evn_ban_luoi_kwh: this.state.monthly_bill.evn_ban_luoi_kwh,
+          evn_mua_luoi_kwh: this.state.monthly_bill.evn_mua_luoi_kwh,
+          he_thong_ban_luoi_kwh: this.state.monthly_bill.he_thong_ban_luoi_kwh,
+          he_thong_mua_luoi_kwh: this.state.monthly_bill.he_thong_mua_luoi_kwh,
+          sai_lech_pct: this.state.monthly_bill.sai_lech_pct,
+          dat_nguong_2pct: this.state.monthly_bill.dat_nguong_2pct,
+          ghi_chu: this.state.monthly_bill.ghi_chu,
+          updated_at: this.state.monthly_bill.ngay_cap_nhat,
+        }),
+        this.saveRuntimeKey('monthly_bills_by_period', this.state.monthly_bills_by_period),
+      ]);
     }
 
     this.emit('hourly_record', record);
@@ -930,6 +977,12 @@ class RecxStore {
     kyChot: string,
     soBienBanEvn: string
   ): Promise<MonthlyBillSummary> {
+    const ym = extractPeriodYearMonth(kyChot);
+    if (!ym) {
+      throw new Error(
+        'Kỳ chốt không hợp lệ. Vui lòng nhập tháng/năm có thật theo dạng MM/YYYY (VD: 01/2026, tháng từ 01 đến 12).'
+      );
+    }
     const bill = reconcileMonthlyBill(
       this.state.hourly_records,
       evnExportKwh,
@@ -937,24 +990,32 @@ class RecxStore {
       kyChot,
       soBienBanEvn
     );
-    this.state.monthly_bill = bill;
+    if (!this.state.monthly_bills_by_period) {
+      this.state.monthly_bills_by_period = {};
+    }
+    this.state.monthly_bills_by_period[ym] = bill;
+    // Giữ nguyên biên bản 2026-01 làm mặc định trên bảng chính nếu cập nhật kỳ khác (không làm mất kỳ 01!)
+    if (ym === '2026-01' || !this.state.monthly_bills_by_period['2026-01']) {
+      this.state.monthly_bill = bill;
+    }
     this.persistLocal();
 
     if (this.supabase) {
       await Promise.all([
         this.supabase.from('monthly_bills').upsert({
           ma_he: this.state.site.ma_he,
-          ky_chot: bill.ky_chot,
-          evn_ban_luoi_kwh: bill.evn_ban_luoi_kwh,
-          evn_mua_luoi_kwh: bill.evn_mua_luoi_kwh,
-          he_thong_ban_luoi_kwh: bill.he_thong_ban_luoi_kwh,
-          he_thong_mua_luoi_kwh: bill.he_thong_mua_luoi_kwh,
-          sai_lech_pct: bill.sai_lech_pct,
-          dat_nguong_2pct: bill.dat_nguong_2pct,
-          ghi_chu: bill.ghi_chu,
-          updated_at: bill.ngay_cap_nhat,
+          ky_chot: this.state.monthly_bill.ky_chot,
+          evn_ban_luoi_kwh: this.state.monthly_bill.evn_ban_luoi_kwh,
+          evn_mua_luoi_kwh: this.state.monthly_bill.evn_mua_luoi_kwh,
+          he_thong_ban_luoi_kwh: this.state.monthly_bill.he_thong_ban_luoi_kwh,
+          he_thong_mua_luoi_kwh: this.state.monthly_bill.he_thong_mua_luoi_kwh,
+          sai_lech_pct: this.state.monthly_bill.sai_lech_pct,
+          dat_nguong_2pct: this.state.monthly_bill.dat_nguong_2pct,
+          ghi_chu: this.state.monthly_bill.ghi_chu,
+          updated_at: this.state.monthly_bill.ngay_cap_nhat,
         }),
-        this.saveRuntimeKey('monthly_bill_doc', { so_bien_ban_evn: bill.so_bien_ban_evn }),
+        this.saveRuntimeKey('monthly_bill_doc', { so_bien_ban_evn: this.state.monthly_bill.so_bien_ban_evn }),
+        this.saveRuntimeKey('monthly_bills_by_period', this.state.monthly_bills_by_period),
       ]);
     }
 

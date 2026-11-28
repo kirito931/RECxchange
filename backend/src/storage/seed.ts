@@ -28,6 +28,7 @@ export interface StoreSnapshot {
   audit_links: AuditLink[];
   access_audit_logs: AccessAuditLog[];
   monthly_bill: MonthlyBillSummary;
+  monthly_bills_by_period: Record<string, MonthlyBillSummary>;
   demo_mode: DemoModeState;
   tampered_simulation: {
     active: boolean;
@@ -299,6 +300,9 @@ export function createSeedSnapshot(): StoreSnapshot {
     audit_links,
     access_audit_logs,
     monthly_bill,
+    monthly_bills_by_period: {
+      '2026-01': monthly_bill,
+    },
     demo_mode,
     tampered_simulation: {
       active: false,

@@ -207,8 +207,12 @@ export function ReconciliationPage({
 
   async function handleUpdateBill(e: React.FormEvent) {
     e.preventDefault();
-    if (!kyChot.trim() || kyChot.trim().length < 2) {
-      const msg = 'Vui lòng nhập tên kỳ chốt chỉ số điện lực (VD: 01/2026).';
+    const mMy = kyChot.match(/(?:^|\D)(\d{1,2})[/-](20\d{2})(?:\D|$)/);
+    const yMm = kyChot.match(/(?:^|\D)(20\d{2})[/-](\d{1,2})(?:\D|$)/);
+    const parsedMonth = mMy ? Number(mMy[1]) : yMm ? Number(yMm[2]) : NaN;
+    if (!kyChot.trim() || !Number.isFinite(parsedMonth) || parsedMonth < 1 || parsedMonth > 12) {
+      const msg =
+        'Kỳ chốt không hợp lệ (tháng phải nằm từ 01 đến 12, VD: "01/2026" hoặc "02/2026").';
       setBillErr(msg);
       onNotify(msg, 'err');
       return;
@@ -628,6 +632,43 @@ export function ReconciliationPage({
               Lệch bán lưới {formatNum(billOverride.sai_lech_pct, 2)}% (Mục tiêu &lt; 2%)
             </span>
           </div>
+
+          {/* Danh sách biên bản EVN đã lưu riêng theo từng kỳ (chọn nhanh để xem/sửa mà không ghi đè kỳ khác) */}
+          {dashboard.monthly_bills_by_period &&
+            Object.keys(dashboard.monthly_bills_by_period).length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-[#556250] font-medium">Biên bản các kỳ đã lưu:</span>
+                {Object.entries(dashboard.monthly_bills_by_period)
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([ym, b]) => {
+                    const label = `${ym.slice(5)}/${ym.slice(0, 4)}`;
+                    const isSelected = billOverride.ky_chot === b.ky_chot;
+                    return (
+                      <button
+                        key={ym}
+                        type="button"
+                        onClick={() => {
+                          setBillOverride(b);
+                          setKyChot(b.ky_chot);
+                          setSoBienBanEvn(b.so_bien_ban_evn || '');
+                          setEvnExport(String(b.evn_ban_luoi_kwh));
+                          setEvnImport(String(b.evn_mua_luoi_kwh));
+                          setBillErr(null);
+                        }}
+                        className={`px-2 py-0.5 rounded-[4px] border font-mono cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-[#2A581B] text-white border-[#1F4413]'
+                            : b.dat_nguong_2pct
+                              ? 'bg-[#EEF4E4] text-[#2A581B] border-[#B8D496] hover:bg-[#DFECCB]'
+                              : 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
+                        }`}
+                      >
+                        {label} {b.dat_nguong_2pct ? '✓' : '✕'}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
             <div className="bg-[#FAFBF5] border border-[#CFDABC] rounded-[4px] p-3">

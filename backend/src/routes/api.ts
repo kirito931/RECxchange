@@ -11,6 +11,7 @@ import { signTelemetry, verifyHashChain } from '../crypto/signing.js';
 import {
   buildDossierReport,
   evaluateReadinessGates,
+  extractPeriodYearMonth,
   isManualReplacementRecord,
   isWholeOneHourSlot,
   runAntiTamper201010Test,
@@ -147,7 +148,12 @@ apiRouter.get('/dashboard', async (req, res) => {
 
   await store.syncFromSupabase();
   const snap = store.getSnapshot();
-  const gateEval = evaluateReadinessGates(snap.hourly_records, snap.monthly_bill);
+  const gateEval = evaluateReadinessGates(
+    snap.hourly_records,
+    snap.monthly_bill,
+    null,
+    snap.monthly_bills_by_period
+  );
   const { effective, chainCheck } = gateEval;
 
   const totalDayGen = Number(
@@ -204,6 +210,7 @@ apiRouter.get('/dashboard', async (req, res) => {
     raw_telemetry_logs: sortedLogs,
     hash_anchors: sortedAnchors,
     monthly_bill: snap.monthly_bill,
+    monthly_bills_by_period: snap.monthly_bills_by_period || {},
     chain_integrity: chainCheck,
     tampered_simulation: snap.tampered_simulation,
     demo_mode: snap.demo_mode,
@@ -415,7 +422,7 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
     const ketThuc = cols[idx('ket_thuc')] || '';
     if (!batDau || Number.isNaN(Date.parse(batDau)) || !ketThuc || Number.isNaN(Date.parse(ketThuc))) {
       res.status(400).json({
-        error: `Dòng ${i + 1}: Thời điểm bat_dau/ket_thuc không đúng chuẩn ISO-8601 (VD: 2027-01-16T09:00:00+07:00).`,
+        error: `Dòng ${i + 1}: Thời điểm bat_dau/ket_thuc không đúng chuẩn ISO-8601 (VD: 2026-01-16T09:00:00+07:00).`,
       });
       return;
     }
@@ -785,6 +792,13 @@ apiRouter.post('/reconciliation/monthly-bill', async (req, res) => {
     });
     return;
   }
+  if (!extractPeriodYearMonth(parsed.data.ky_chot)) {
+    res.status(400).json({
+      error:
+        'Kỳ chốt không hợp lệ (tháng phải nằm từ 01 đến 12, VD: "01/2026" hoặc "02/2026").',
+    });
+    return;
+  }
   await store.syncFromSupabase();
   const bill = await store.updateMonthlyBill(
     parsed.data.evn_ban_luoi_kwh,
@@ -891,7 +905,8 @@ apiRouter.get('/dossier', async (req, res) => {
     snap.hash_anchors,
     snap.monthly_bill,
     irecOpts,
-    snap.audit_links
+    snap.audit_links,
+    snap.monthly_bills_by_period
   );
 
   if (req.query.log_export === 'true') {
@@ -937,7 +952,12 @@ apiRouter.get('/dossier/export-csv', async (req, res) => {
   }
 
   const snap = store.getSnapshot();
-  const gateEval = evaluateReadinessGates(snap.hourly_records, snap.monthly_bill, periodYm);
+  const gateEval = evaluateReadinessGates(
+    snap.hourly_records,
+    snap.monthly_bill,
+    periodYm,
+    snap.monthly_bills_by_period
+  );
   if (!gateEval.all_passed) {
     res.status(409).json({
       error: gateEval.block_reason,
@@ -1029,7 +1049,8 @@ apiRouter.get('/audit/:token', async (req, res) => {
     snap.hash_anchors,
     snap.monthly_bill,
     {},
-    snap.audit_links
+    snap.audit_links,
+    snap.monthly_bills_by_period
   );
   const chainCheck = verifyHashChain(snap.hourly_records);
   await store.logAccess('kiem_toan_vien', `Khách truy cập (${link.label})`, 'audit_link_access', link.token);

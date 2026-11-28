@@ -1,6 +1,7 @@
 import type { AuthSession, UserRole } from '../types/recx';
 
 const SESSION_KEY = 'recxchange_session_v22';
+const LEGACY_SESSION_KEYS = ['recxchange_session_v2', 'recxchange_session'];
 const BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 export interface DemoAccount {
@@ -69,11 +70,13 @@ export function getAuthToken(): string | null {
 }
 
 export function saveSession(session: AuthSession) {
+  for (const legacy of LEGACY_SESSION_KEYS) localStorage.removeItem(legacy);
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
 }
 
 export function clearSession() {
   localStorage.removeItem(SESSION_KEY);
+  for (const legacy of LEGACY_SESSION_KEYS) localStorage.removeItem(legacy);
 }
 
 export async function loginWithEmailPassword(

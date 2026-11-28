@@ -262,8 +262,26 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
         />
       </div>
 
-      {/* Khung làm việc chính bo góc nhẹ mềm mại trên nền xanh GreenFarm */}
-      <div className="flex-1 min-w-0 flex flex-col bg-[#F9FAF4] lg:my-2 lg:mr-2 lg:h-[calc(100vh-16px)] lg:rounded-[14px] lg:overflow-y-auto lg:shadow-[-6px_0_24px_rgba(12,28,7,0.22)]">
+      {/* Khung làm việc chính bo góc nhẹ mềm mại, dùng chung nền ảnh Solar cố định đồng bộ Landing Page */}
+      <div className="relative flex-1 min-w-0 flex flex-col lg:my-2 lg:mr-2 lg:h-[calc(100vh-16px)] lg:rounded-[14px] overflow-hidden lg:shadow-[-6px_0_24px_rgba(12,28,7,0.22)]">
+        {/* Ảnh nền Solar cố định sau lớp phủ sáng dịu — cuộn lên xuống nội dung vẫn giữ nguyên 1 nền đồng bộ */}
+        <div className="no-print absolute inset-0 z-0 pointer-events-none select-none">
+          <img
+            src="/hero-solar-factory.jpg"
+            alt=""
+            className="w-full h-full object-cover object-center"
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(249,250,244,0.88) 0%, rgba(249,250,244,0.84) 52%, rgba(245,248,238,0.86) 100%)',
+            }}
+          />
+        </div>
+
+        {/* Lớp cuộn nội dung nổi lên trên nền Solar cố định */}
+        <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-y-auto">
         {dashboard && (
           <HeaderBar
             dashboard={dashboard}
@@ -352,6 +370,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
             </>
           )}
         </main>
+        </div>
       </div>
     </div>
   );

@@ -61,16 +61,21 @@ export function extractVnYearMonth(isoTimestamp: string): string | null {
 }
 
 /**
- * Tách tháng/năm (YYYY-MM) từ tên kỳ chốt (VD: "01/2027 (Dữ liệu ngày mẫu)" -> "2027-01")
+ * Tách tháng/năm hợp lệ (YYYY-MM, tháng 01..12) từ tên kỳ chốt.
+ * Chặn thẳng các tháng không tồn tại như "13/2026" hoặc "00/2026" -> trả null!
  */
 export function extractPeriodYearMonth(kyChot: string): string | null {
-  const mMy = kyChot.match(/\b(0?[1-9]|1[0-2])[/-](20\d{2})\b/);
+  const mMy = kyChot.match(/(?:^|\D)(\d{1,2})[/-](20\d{2})(?:\D|$)/);
   if (mMy) {
-    return `${mMy[2]}-${mMy[1].padStart(2, '0')}`;
+    const month = Number(mMy[1]);
+    if (month < 1 || month > 12) return null;
+    return `${mMy[2]}-${String(month).padStart(2, '0')}`;
   }
-  const yMm = kyChot.match(/\b(20\d{2})[/-](0?[1-9]|1[0-2])\b/);
+  const yMm = kyChot.match(/(?:^|\D)(20\d{2})[/-](\d{1,2})(?:\D|$)/);
   if (yMm) {
-    return `${yMm[1]}-${yMm[2].padStart(2, '0')}`;
+    const month = Number(yMm[2]);
+    if (month < 1 || month > 12) return null;
+    return `${yMm[1]}-${String(month).padStart(2, '0')}`;
   }
   return null;
 }
@@ -349,7 +354,8 @@ export function reconcileMonthlyBill(
 export function evaluateReadinessGates(
   records: HourlyRecord[],
   monthlyBill: MonthlyBillSummary,
-  selectedPeriodYm?: string | null
+  selectedPeriodYm?: string | null,
+  billsByPeriod?: Record<string, MonthlyBillSummary>
 ): {
   all_passed: boolean;
   gates: ReadinessGate[];
@@ -360,13 +366,19 @@ export function evaluateReadinessGates(
   selected_period: string;
   available_periods: string[];
   has_evn_bill_for_period: boolean;
+  active_period_bill: MonthlyBillSummary;
 } {
   const chainCheck = verifyHashChain(records);
   const effective = getEffectiveHourlyRecords(records);
 
   const periodSet = new Set<string>();
-  const billYm = extractPeriodYearMonth(monthlyBill.ky_chot);
-  if (billYm) periodSet.add(billYm);
+  const primaryBillYm = extractPeriodYearMonth(monthlyBill.ky_chot);
+  if (primaryBillYm) periodSet.add(primaryBillYm);
+  if (billsByPeriod) {
+    for (const ym of Object.keys(billsByPeriod)) {
+      if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(ym)) periodSet.add(ym);
+    }
+  }
   for (const r of effective) {
     const ym = extractVnYearMonth(r.bat_dau);
     if (ym) periodSet.add(ym);
@@ -375,15 +387,22 @@ export function evaluateReadinessGates(
   const selected_period =
     selectedPeriodYm && periodSet.has(selectedPeriodYm)
       ? selectedPeriodYm
-      : billYm || available_periods[0] || '2026-01';
+      : primaryBillYm || available_periods[0] || '2026-01';
 
   const period_effective = effective.filter(
     (r) => extractVnYearMonth(r.bat_dau) === selected_period
   );
+
+  // Tìm biên bản EVN riêng của đúng kỳ đang chọn (không bị ghi đè khi lưu biên bản kỳ khác!)
+  const matchedBill =
+    billsByPeriod?.[selected_period] ||
+    (primaryBillYm === selected_period ? monthlyBill : undefined);
+
+  const active_period_bill = matchedBill || monthlyBill;
   const has_evn_bill_for_period = Boolean(
-    billYm && billYm === selected_period && (monthlyBill.so_bien_ban_evn || '').trim().length >= 4
+    matchedBill && (matchedBill.so_bien_ban_evn || '').trim().length >= 4
   );
-  const evnGatePassed = has_evn_bill_for_period && monthlyBill.dat_nguong_2pct;
+  const evnGatePassed = Boolean(has_evn_bill_for_period && matchedBill?.dat_nguong_2pct);
 
   const slotCheck = checkHourSlotIntegrity(period_effective);
   const physicalAnomalies = effective.filter((r) => r.trang_thai === 'bat_thuong_vat_ly');
@@ -401,13 +420,13 @@ export function evaluateReadinessGates(
       id: 'evn_bill_2pct',
       label: `Bước 4 · Biên bản EVN kỳ ${formatYmLabel(selected_period)} (< 2%)`,
       passed: evnGatePassed,
-      detail: !billYm || billYm !== selected_period
-        ? `Chưa có biên bản chốt chỉ số EVN cho kỳ ${formatYmLabel(selected_period)} (hiện chỉ có biên bản kỳ ${billYm ? formatYmLabel(billYm) : 'chưa khai báo'})`
-        : (monthlyBill.so_bien_ban_evn || '').trim().length < 4
+      detail: !matchedBill
+        ? `Chưa có biên bản chốt chỉ số EVN cho kỳ ${formatYmLabel(selected_period)}`
+        : (matchedBill.so_bien_ban_evn || '').trim().length < 4
           ? `Thiếu số hiệu biên bản chốt chỉ số EVN cho kỳ ${formatYmLabel(selected_period)}`
-          : monthlyBill.dat_nguong_2pct
-            ? `Khớp biên bản ${monthlyBill.so_bien_ban_evn} · Sai lệch bán lưới ${fmtVi(monthlyBill.sai_lech_pct, 2)}% (< 2%)`
-            : `Sai lệch bán lưới ${fmtVi(monthlyBill.sai_lech_pct, 2)}% vượt ngưỡng 2% (${fmtVi(monthlyBill.he_thong_ban_luoi_kwh, 1)} vs ${fmtVi(monthlyBill.evn_ban_luoi_kwh, 1)} kWh)`,
+          : matchedBill.dat_nguong_2pct
+            ? `Khớp biên bản ${matchedBill.so_bien_ban_evn} · Sai lệch bán lưới ${fmtVi(matchedBill.sai_lech_pct, 2)}% (< 2%)`
+            : `Sai lệch bán lưới ${fmtVi(matchedBill.sai_lech_pct, 2)}% vượt ngưỡng 2% (${fmtVi(matchedBill.he_thong_ban_luoi_kwh, 1)} vs ${fmtVi(matchedBill.evn_ban_luoi_kwh, 1)} kWh)`,
     },
     {
       id: 'no_overlap_whole_hour',
@@ -444,6 +463,7 @@ export function evaluateReadinessGates(
     selected_period,
     available_periods,
     has_evn_bill_for_period,
+    active_period_bill,
   };
 }
 
@@ -460,7 +480,8 @@ export function buildDossierReport(
   anchors: HashAnchor[],
   monthlyBill: MonthlyBillSummary,
   irecOpts: RetiredIrecOptions = {},
-  auditLinks: AuditLink[] = []
+  auditLinks: AuditLink[] = [],
+  billsByPeriod?: Record<string, MonthlyBillSummary>
 ) {
   const {
     all_passed,
@@ -471,7 +492,8 @@ export function buildDossierReport(
     selected_period,
     available_periods,
     has_evn_bill_for_period,
-  } = evaluateReadinessGates(records, monthlyBill, irecOpts.periodYm);
+    active_period_bill,
+  } = evaluateReadinessGates(records, monthlyBill, irecOpts.periodYm, billsByPeriod);
 
   const exportBlocked = !all_passed;
   const chainValid = chainCheck.valid;
@@ -545,14 +567,18 @@ export function buildDossierReport(
   const activeAuditLink = auditLinks.find((l) => l.is_active) || null;
   const periodLabel = formatYmLabel(selected_period);
 
+  const manualRatioPct =
+    eligibleSelfUseKwh > 0 ? round2((manualReplacedSelfUseKwh / eligibleSelfUseKwh) * 100) : 0;
+  const highManualRatioWarning = manualRatioPct >= 10;
+
   const manualClause =
     manualEligible.length > 0
-      ? ` (trong đó ${fmtVi(deviceSignedSelfUseKwh, 1)} kWh từ nguồn tự động và ${fmtVi(manualReplacedSelfUseKwh, 1)} kWh từ ${manualEligible.length} giờ nhập tay thay thế — không có chữ ký thiết bị)`
+      ? ` — trong đó ${fmtVi(deviceSignedSelfUseKwh, 1)} kWh từ nguồn tự động và ${fmtVi(manualReplacedSelfUseKwh, 1)} kWh (${fmtVi(manualRatioPct, 1)}%) từ ${manualEligible.length} giờ nhập tay thay thế không có chữ ký thiết bị`
       : '';
 
   const statementText = exportBlocked
     ? `KHÔNG HỢP LỆ — ${block_reason}`
-    : `Trong kỳ báo cáo ${periodLabel}, ${site.ten_nha_may} tự sản xuất và tiêu thụ tại chỗ ${fmtVi(eligibleSelfUseKwh, 1)} kWh (${fmtVi(onSiteSelfUseMwh, 3)} MWh)${manualClause} điện mặt trời áp mái, đáp ứng ${fmtVi(selfUseRatioPct, 1)}% tổng điện tiêu thụ nhà máy; đồng thời mua ${fmtVi(totalImportKwh, 1)} kWh (${fmtVi(purchasedGridMwh, 3)} MWh) điện từ lưới quốc gia (Scope 2 theo vị trí: ${fmtVi(locationBasedTco2, 3)} tCO₂; theo thị trường chính thức: ${fmtVi(officialMarketBasedTco2, 3)} tCO₂${officialRetiredIrecMwh > 0 ? `, đã khấu trừ ${fmtVi(officialRetiredIrecMwh, 3)} MWh I-REC mã ${certCode}` : ''}). Số liệu đo theo giờ, đối chiếu với công tơ đã kiểm định (${site.so_hieu_cong_to}) và biên bản EVN số ${monthlyBill.so_bien_ban_evn}.`;
+    : `Trong kỳ báo cáo ${periodLabel}, ${site.ten_nha_may} tự sản xuất và tiêu thụ tại chỗ ${fmtVi(eligibleSelfUseKwh, 1)} kWh (${fmtVi(onSiteSelfUseMwh, 3)} MWh) điện mặt trời áp mái${manualClause}, đáp ứng ${fmtVi(selfUseRatioPct, 1)}% tổng điện tiêu thụ nhà máy; đồng thời mua ${fmtVi(totalImportKwh, 1)} kWh (${fmtVi(purchasedGridMwh, 3)} MWh) điện từ lưới quốc gia (Scope 2 theo vị trí: ${fmtVi(locationBasedTco2, 3)} tCO₂; theo thị trường chính thức: ${fmtVi(officialMarketBasedTco2, 3)} tCO₂${officialRetiredIrecMwh > 0 ? `, đã khấu trừ ${fmtVi(officialRetiredIrecMwh, 3)} MWh I-REC mã ${certCode}` : ''}). Số liệu đo theo giờ, đối chiếu với công tơ đã kiểm định (${site.so_hieu_cong_to}) và biên bản EVN số ${active_period_bill.so_bien_ban_evn}.`;
 
   return {
     generated_at: new Date().toISOString(),
@@ -609,6 +635,8 @@ export function buildDossierReport(
       tu_dung_tu_thiet_bi_kwh: deviceSignedSelfUseKwh,
       tu_dung_nhap_tay_kwh: manualReplacedSelfUseKwh,
       so_gio_nhap_tay: manualEligible.length,
+      ty_le_nhap_tay_pct: manualRatioPct,
+      canh_bao_ty_le_nhap_tay: highManualRatioWarning,
       phat_thai_tai_cho_tco2: 0,
       tham_chieu_phat_thai_luoi_tranh_duoc_tco2: referenceAvoidedGridTco2,
       ghi_chu:
@@ -650,12 +678,12 @@ export function buildDossierReport(
         giay_to: 'Bằng chứng sản lượng, Biên bản EVN & Chuỗi mã băm',
         chu_ky: 'Mỗi kỳ',
         trang_thai:
-          chainValid && has_evn_bill_for_period && monthlyBill.dat_nguong_2pct
+          chainValid && has_evn_bill_for_period && active_period_bill.dat_nguong_2pct
             ? 'san_sang'
             : 'can_kiem_tra',
         chi_tiet: !has_evn_bill_for_period
           ? `Chuỗi SHA-256 ${chainValid ? 'ĐẠT TOÀN VẸN' : 'LỖI'} · Chưa có biên bản EVN cho kỳ ${periodLabel} (ĐANG KHÓA).`
-          : `Chuỗi SHA-256 ${chainValid ? 'ĐẠT TOÀN VẸN' : `LỖI (#${chainCheck.broken_indices.join(', #')})`} · Biên bản EVN ${monthlyBill.so_bien_ban_evn} lệch ${fmtVi(monthlyBill.sai_lech_pct, 2)}% (${monthlyBill.dat_nguong_2pct ? '< 2% ĐẠT' : 'VƯỢT 2% KHÓA'}) · Head: ${chainCheck.head_hash?.slice(0, 16) ?? 'N/A'}…`,
+          : `Chuỗi SHA-256 ${chainValid ? 'ĐẠT TOÀN VẸN' : `LỖI (#${chainCheck.broken_indices.join(', #')})`} · Biên bản EVN ${active_period_bill.so_bien_ban_evn} lệch ${fmtVi(active_period_bill.sai_lech_pct, 2)}% (${active_period_bill.dat_nguong_2pct ? '< 2% ĐẠT' : 'VƯỢT 2% KHÓA'}) · Head: ${chainCheck.head_hash?.slice(0, 16) ?? 'N/A'}…`,
       },
       {
         stt: 6,
@@ -666,7 +694,7 @@ export function buildDossierReport(
           'RECxchange không tự xác minh. Cung cấp đường dẫn chỉ đọc (Read-only) và công cụ kiểm tra chuỗi cho đơn vị đăng ký / kiểm toán viên.',
       },
     ],
-    monthly_bill: monthlyBill,
+    monthly_bill: active_period_bill,
     integrity: {
       chain_valid: chainValid,
       broken_indices: chainCheck.broken_indices,
