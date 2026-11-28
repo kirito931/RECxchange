@@ -22,38 +22,21 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Trượt nhẹ có gia tốc êm ái (easeInOutCubic) tới từng mục khi nhấn điều hướng
-  function smoothScrollTo(targetY: number, durationMs = 680) {
-    const startY = window.scrollY;
-    const distance = targetY - startY;
-    if (Math.abs(distance) < 2) return;
-    const startTime = performance.now();
-    const easeInOutCubic = (p: number) =>
-      p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-
-    const step = (now: number) => {
-      const elapsed = now - startTime;
-      const progress = Math.min(1, elapsed / durationMs);
-      window.scrollTo(0, startY + distance * easeInOutCubic(progress));
-      if (progress < 1) window.requestAnimationFrame(step);
-    };
-    window.requestAnimationFrame(step);
-  }
-
+  // Dùng cuộn mượt gốc của trình duyệt (compositor thread, không xung đột rAF) — hết hoàn toàn khựng/lag ở khoảng cách gần
   function handleNavClick(e: React.MouseEvent<HTMLAnchorElement>, sectionId: string) {
     e.preventDefault();
     const el = document.getElementById(sectionId);
     if (!el) return;
-    const headerOffset = 84;
-    const y = Math.max(0, el.getBoundingClientRect().top + window.scrollY - headerOffset);
-    smoothScrollTo(y, 680);
+    const headerOffset = 82;
+    const targetY = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - headerOffset));
+    window.scrollTo({ top: targetY, behavior: 'smooth' });
     window.history.replaceState(null, '', `#${sectionId}`);
   }
 
   return (
     <div className="min-h-screen w-full overflow-x-clip relative text-[#1D251A] flex flex-col">
-      {/* ẢNH NỀN SOLAR CỐ ĐỊNH TOÀN TRANG — ĐỒNG BỘ VỚI DASHBOARD (cuộn lên hay xuống vẫn giữ nguyên 1 nền) */}
-      <div className="fixed inset-0 z-0 pointer-events-none select-none">
+      {/* ẢNH NỀN SOLAR CỐ ĐỊNH TOÀN TRANG — ĐỒNG BỘ VỚI DASHBOARD */}
+      <div className="fixed inset-0 z-0 pointer-events-none select-none will-change-transform">
         <img
           src="/hero-solar-factory.jpg"
           alt="Hệ thống điện mặt trời áp mái nhà máy xuất khẩu"
@@ -68,7 +51,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
         />
       </div>
 
-      {/* Header: trên cùng trong thoáng, khi cuộn xuống hóa thành Pill kính mờ (liquid glass) */}
+      {/* Header: trên cùng hoàn toàn trong suốt hòa vào nền (không có đường line cắt ngang), cuộn xuống hóa Pill kính mờ */}
       <div
         className={`fixed top-0 inset-x-0 z-40 transition-all duration-300 ease-out ${
           isScrolled ? 'px-3 sm:px-6 pt-3' : 'px-0 pt-0'
@@ -78,13 +61,21 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
           className={`mx-auto transition-all duration-300 ease-out ${
             isScrolled
               ? 'max-w-5xl rounded-full bg-white/42 backdrop-blur-xl backdrop-saturate-150 shadow-[0_10px_34px_rgba(24,52,15,0.14),inset_0_1px_0_rgba(255,255,255,0.75)] border border-white/60 px-4 sm:px-5 h-14'
-              : 'max-w-full rounded-none bg-[#F9FAF4]/50 backdrop-blur-xs px-4 sm:px-6 h-16'
+              : 'max-w-full rounded-none bg-transparent border-transparent shadow-none px-4 sm:px-6 h-16'
           }`}
+          style={
+            !isScrolled
+              ? {
+                  background:
+                    'linear-gradient(to bottom, rgba(249,250,244,0.52) 0%, rgba(249,250,244,0.16) 65%, rgba(249,250,244,0) 100%)',
+                }
+              : undefined
+          }
         >
           <div className="max-w-6xl mx-auto h-full flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => smoothScrollTo(0, 620)}
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
               className="flex items-center gap-2.5 cursor-pointer min-w-0"
             >
               <img

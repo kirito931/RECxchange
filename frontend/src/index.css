@@ -21,10 +21,6 @@
 }
 
 @layer base {
-  html {
-    scroll-behavior: smooth;
-  }
-
   html,
   body {
     font-family: "Lexend", system-ui, -apple-system, sans-serif;
@@ -37,25 +33,30 @@
   }
 }
 
-/* Thanh cuộn siêu gọn, tinh tế, không gây thô mắt */
+/* Thanh cuộn siêu mảnh, gần như tàng hình để không gây rối mắt trên mọi trang */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(42, 88, 27, 0.24) transparent;
+  scrollbar-color: rgba(42, 88, 27, 0.08) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(42, 88, 27, 0.24);
-  border-radius: 2px;
+  background: rgba(42, 88, 27, 0.08);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(42, 88, 27, 0.45);
+  background: rgba(42, 88, 27, 0.22);
 }
 
 /* Nền lưới kỹ thuật mảnh cho Landing & Login */
