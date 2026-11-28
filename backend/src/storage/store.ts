@@ -6,6 +6,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { env, isSupabaseConfigured } from '../config/env.js';
 import { GENESIS_HASH, computeHourlyRecordHash } from '../crypto/signing.js';
 import {
+  buildHourlySlotKey,
+  getEffectiveHourlyRecords,
   reconcileHourlyRecord,
   reconcileMonthlyBill,
   type HourlyReconciliationInput,
@@ -262,10 +264,7 @@ class RecxStore {
               transport: 'http_post' as const,
             };
           })
-          .sort(
-            (a, b) =>
-              Date.parse(b.server_received_at) - Date.parse(a.server_received_at) || b.id - a.id
-          );
+          .sort((a, b) => b.id - a.id);
       }
 
       if (!anchorRes.error && Array.isArray(anchorRes.data)) {
@@ -281,7 +280,7 @@ class RecxStore {
             recipients: Array.isArray(a.recipients) ? a.recipients : [],
             sent_at: a.sent_at,
           }))
-          .sort((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at) || b.id - a.id);
+          .sort((a, b) => b.id - a.id);
       }
 
       if (!linkRes.error && Array.isArray(linkRes.data)) {
@@ -366,36 +365,40 @@ class RecxStore {
         }))
       ),
       sb.from('raw_telemetry_logs').insert(
-        seed.raw_telemetry_logs.map((l) => ({
-          site_id: l.site_id,
-          dev_id: l.dev_id,
-          seq: l.seq,
-          device_ts: l.ts,
-          server_received_at: l.server_received_at,
-          imp_kwh: l.imp_kwh,
-          exp_kwh: l.exp_kwh,
-          power_w: l.power_w,
-          backfill: l.backfill,
-          signature_b64: l.signature_b64,
-          verification_status: l.verification_status,
-          reject_reason: l.reject_reason,
-          physical_check_status: l.physical_check_status,
-          physical_check_note: l.physical_check_note,
-          clock_drift_sec: l.clock_drift_sec,
-          canonical_payload: l.canonical_payload,
-        }))
+        [...seed.raw_telemetry_logs]
+          .sort((a, b) => a.id - b.id)
+          .map((l) => ({
+            site_id: l.site_id,
+            dev_id: l.dev_id,
+            seq: l.seq,
+            device_ts: l.ts,
+            server_received_at: l.server_received_at,
+            imp_kwh: l.imp_kwh,
+            exp_kwh: l.exp_kwh,
+            power_w: l.power_w,
+            backfill: l.backfill,
+            signature_b64: l.signature_b64,
+            verification_status: l.verification_status,
+            reject_reason: l.reject_reason,
+            physical_check_status: l.physical_check_status,
+            physical_check_note: l.physical_check_note,
+            clock_drift_sec: l.clock_drift_sec,
+            canonical_payload: l.canonical_payload,
+          }))
       ),
       sb.from('hash_anchors').insert(
-        seed.hash_anchors.map((a) => ({
-          ma_he: a.ma_he,
-          anchor_type: a.anchor_type,
-          period_label: a.period_label,
-          chain_index_from: a.chain_index_from,
-          chain_index_to: a.chain_index_to,
-          head_hash: a.head_hash,
-          recipients: a.recipients,
-          sent_at: a.sent_at,
-        }))
+        [...seed.hash_anchors]
+          .sort((a, b) => a.id - b.id)
+          .map((a) => ({
+            ma_he: a.ma_he,
+            anchor_type: a.anchor_type,
+            period_label: a.period_label,
+            chain_index_from: a.chain_index_from,
+            chain_index_to: a.chain_index_to,
+            head_hash: a.head_hash,
+            recipients: a.recipients,
+            sent_at: a.sent_at,
+          }))
       ),
       sb.from('audit_links').upsert(seed.audit_links),
       this.saveRuntimeKey('demo_mode', seed.demo_mode),
@@ -491,14 +494,77 @@ class RecxStore {
     });
   }
 
+  public getEffectiveHourlySlot(maHe: string, batDau: string): HourlyRecord | undefined {
+    const key = buildHourlySlotKey(maHe, batDau);
+    const effective = getEffectiveHourlyRecords(this.state.hourly_records);
+    return effective.find((r) => buildHourlySlotKey(r.ma_he, r.bat_dau) === key);
+  }
+
   public hasHourlySlot(maHe: string, batDau: string): boolean {
-    const targetMs = Date.parse(batDau);
-    return this.state.hourly_records.some((r) => {
-      if (r.ma_he !== maHe || r.record_type !== 'goc') return false;
-      if (r.bat_dau === batDau) return true;
-      const existingMs = Date.parse(r.bat_dau);
-      return Number.isFinite(targetMs) && Number.isFinite(existingMs) && existingMs === targetMs;
-    });
+    return Boolean(this.getEffectiveHourlySlot(maHe, batDau));
+  }
+
+  public async appendReplacementForFaultyRecord(
+    refRecordId: number,
+    input: {
+      tong_phat_kwh: number;
+      ban_luoi_kwh: number;
+      mua_luoi_kwh: number | null;
+      giam_sat_ban_luoi_kwh: number;
+      nguon_tong_phat?: string;
+      nguon_ban_luoi?: string;
+      replacement_reason: string;
+      evidence_note: string;
+    }
+  ): Promise<HourlyRecord> {
+    const target = this.state.hourly_records.find((r) => r.id === refRecordId);
+    if (!target) {
+      throw new Error(`Không tìm thấy bản ghi gốc id=${refRecordId}.`);
+    }
+    const effective = this.getEffectiveHourlySlot(target.ma_he, target.bat_dau);
+    if (
+      !effective ||
+      (effective.trang_thai !== 'bat_thuong_vat_ly' && effective.trang_thai !== 'thieu_du_lieu')
+    ) {
+      throw new Error(
+        'Chỉ bản ghi đang ở trạng thái "Bất thường vật lý" hoặc "Thiếu dữ liệu" mới được phép nạp bản ghi thay thế.'
+      );
+    }
+
+    const reconciled = reconcileHourlyRecord(
+      {
+        ma_he: target.ma_he,
+        bat_dau: target.bat_dau,
+        ket_thuc: target.ket_thuc,
+        tong_phat_kwh: input.tong_phat_kwh,
+        ban_luoi_kwh: input.ban_luoi_kwh,
+        mua_luoi_kwh: input.mua_luoi_kwh,
+        giam_sat_ban_luoi_kwh: input.giam_sat_ban_luoi_kwh,
+        nguon_tong_phat: input.nguon_tong_phat || target.nguon_tong_phat || 'inverter_api',
+        nguon_ban_luoi: input.nguon_ban_luoi || target.nguon_ban_luoi || 'cong_to',
+        muc_du_lieu: target.muc_du_lieu,
+      },
+      this.state.site
+    );
+
+    if (
+      reconciled.trang_thai === 'bat_thuong_vat_ly' ||
+      reconciled.trang_thai === 'thieu_du_lieu'
+    ) {
+      throw new Error(
+        `Số liệu thay thế vẫn không hợp lệ (${reconciled.flag_reasons.join(' ')}). Vui lòng nhập số liệu đo đúng từ công tơ và bộ giám sát.`
+      );
+    }
+
+    const core: HourlyRecordCore = {
+      ...reconciled,
+      record_type: 'dieu_chinh',
+      ref_record_id: effective.id,
+      adjustment_reason: `[Thay thế số đo] ${input.replacement_reason}`,
+      evidence_note: input.evidence_note,
+    };
+
+    return this.appendHourlyCore(core);
   }
 
   public async appendRawTelemetry(entry: Omit<RawTelemetryLog, 'id'>): Promise<RawTelemetryLog> {

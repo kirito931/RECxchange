@@ -374,7 +374,7 @@ export function HourlyOutputPage({
                       {formatHourRange(r.bat_dau, r.ket_thuc)}
                       {r.record_type === 'dieu_chinh' && (
                         <span className="ml-1.5 text-[10px] px-1 py-0.5 bg-[#E3F1E8] text-[#1E5631] border border-[#9EC8AE] rounded-[2px]">
-                          ĐIỀU CHỈNH
+                          {r.adjustment_reason?.startsWith('[Thay thế') ? 'THAY THẾ' : 'ĐIỀU CHỈNH'}
                         </span>
                       )}
                     </td>

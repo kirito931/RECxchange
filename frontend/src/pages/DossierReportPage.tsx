@@ -281,16 +281,15 @@ export function DossierReportPage({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={isBlocked}
               onClick={() => setPreviewOpen(true)}
-              className={`px-3 py-2 text-[12.5px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 border ${
+              className={`px-3 py-2 text-[12.5px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 border cursor-pointer ${
                 isBlocked
-                  ? 'bg-[#F3ECEB] text-[#A8271E] border-[#E4A19C] cursor-not-allowed'
-                  : 'bg-white hover:bg-[#EEF4E4] text-[#2A581B] border-[#2A581B] cursor-pointer'
+                  ? 'bg-[#FDF0EF] hover:bg-[#FADBD8] text-[#A8271E] border-[#E4A19C]'
+                  : 'bg-white hover:bg-[#EEF4E4] text-[#2A581B] border-[#2A581B]'
               }`}
             >
               <Eye className="w-4 h-4" />
-              Xem bản in PDF
+              {isBlocked ? 'Xem bản nháp (KHÔNG HỢP LỆ)' : 'Xem bản in PDF'}
             </button>
 
             <button
@@ -726,8 +725,8 @@ export function DossierReportPage({
         </section>
       </div>
 
-      {/* MODAL XEM TRỰC TIẾP NỘI DUNG BẢN IN PDF (Đóng bằng Escape hoặc click nền ngoài) */}
-      {previewOpen && !isBlocked && (
+      {/* MODAL XEM TRỰC TIẾP NỘI DUNG BẢN IN PDF (Cho xem cả khi bị khóa với dấu đóng KHÔNG HỢP LỆ; đóng bằng Escape hoặc click nền ngoài) */}
+      {previewOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
           onClick={(e) => {
@@ -735,23 +734,35 @@ export function DossierReportPage({
           }}
         >
           <div className="bg-white border border-[#CFDABC] rounded-[6px] max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="px-5 py-3 bg-[#265018] text-white flex items-center justify-between gap-3">
+            <div
+              className={`px-5 py-3 text-white flex items-center justify-between gap-3 ${
+                isBlocked ? 'bg-[#A8271E]' : 'bg-[#265018]'
+              }`}
+            >
               <div className="text-[14px] font-bold">
-                Xem trước Bản in PDF — Hồ sơ Điện sạch {dossier.site.ma_he}
+                {isBlocked
+                  ? `BẢN XEM TRƯỚC KHÔNG HỢP LỆ — Hồ sơ ${dossier.site.ma_he} (Đang khóa xuất)`
+                  : `Xem trước Bản in PDF — Hồ sơ Điện sạch ${dossier.site.ma_he}`}
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={isBlocked}
                   onClick={() => void handleExportPdf()}
-                  className="px-3 py-1.5 text-[12px] font-semibold bg-[#E59A1A] text-[#1D251A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
+                  className={`px-3 py-1.5 text-[12px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 ${
+                    isBlocked
+                      ? 'bg-white/20 text-white/75 cursor-not-allowed'
+                      : 'bg-[#E59A1A] text-[#1D251A] cursor-pointer'
+                  }`}
                 >
-                  <Printer className="w-3.5 h-3.5" /> Mở cửa sổ in / Lưu PDF
+                  {isBlocked ? <Lock className="w-3.5 h-3.5" /> : <Printer className="w-3.5 h-3.5" />}
+                  {isBlocked ? 'Đang khóa in chính thức' : 'Mở cửa sổ in / Lưu PDF'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewOpen(false)}
                   aria-label="Đóng bản xem trước (Esc)"
-                  className="p-1 text-[#DCE9CE] hover:text-white cursor-pointer"
+                  className="p-1 text-white/80 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -759,6 +770,29 @@ export function DossierReportPage({
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-[12.5px]">
+              {isBlocked && (
+                <div className="bg-[#FDF0EF] border-2 border-[#C8372D] rounded-[4px] p-3.5 space-y-2 text-[#A8271E]">
+                  <div className="text-[14px] font-extrabold tracking-wide uppercase">
+                    ✕ KHÔNG HỢP LỆ — HỒ SƠ CHƯA ĐẠT ĐỦ 4 ĐIỀU KIỆN ({passedCount}/{gates.length})
+                  </div>
+                  <div className="text-[12px]">{dossier.block_reason}</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-[11.5px]">
+                    {gates.map((g) => (
+                      <div
+                        key={g.id}
+                        className={`px-2.5 py-1.5 rounded-[3px] border ${
+                          g.passed
+                            ? 'bg-[#EEF4E4] border-[#B8D496] text-[#2A581B]'
+                            : 'bg-white border-[#E4A19C] text-[#A8271E] font-semibold'
+                        }`}
+                      >
+                        {g.passed ? '✓ Đạt: ' : '✕ Trượt: '}
+                        {g.label} — {g.detail}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="flex items-center justify-between border-b-2 border-[#2A581B] pb-3">
                 <div className="flex items-center gap-3">
                   <img
@@ -822,12 +856,21 @@ export function DossierReportPage({
                   </div>
                 </div>
                 <div className="border border-[#CFDABC] p-2.5 bg-[#FAFBF5]">
-                  <div className="text-[10.5px] uppercase text-[#556250]">Scope 2 Thị trường</div>
+                  <div className="text-[10.5px] uppercase text-[#556250]">
+                    Scope 2 Thị trường (Chính thức)
+                  </div>
                   <div className="font-bold text-[15px] text-[#2A581B] tabular-nums">
-                    {formatNum(dossier.scope2.market_based_tco2, 3)} tCO₂
+                    {formatNum(
+                      dossier.scope2.official_market_based_tco2 ??
+                        dossier.scope2.location_based_tco2,
+                      3
+                    )}{' '}
+                    tCO₂
                   </div>
                   {dossier.scope2.irec_la_gia_dinh_tinh_thu && (
-                    <div className="text-[9.5px] text-[#945804] font-bold">GIẢ ĐỊNH TÍNH THỬ</div>
+                    <div className="text-[9.5px] text-[#945804] font-semibold">
+                      Không tính giả định I-REC chưa có chứng từ
+                    </div>
                   )}
                 </div>
               </div>

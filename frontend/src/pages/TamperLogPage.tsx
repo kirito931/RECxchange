@@ -371,7 +371,9 @@ export function TamperLogPage({
                           }`}
                         >
                           {r.record_type === 'dieu_chinh'
-                            ? `Điều chỉnh (#${r.ref_record_id})`
+                            ? r.adjustment_reason?.startsWith('[Thay thế')
+                              ? `Thay thế (#${r.ref_record_id})`
+                              : `Điều chỉnh (#${r.ref_record_id})`
                             : 'Bản gốc'}
                         </span>
                       </td>

@@ -1,5 +1,5 @@
 import type { DossierReport } from '../types/recx';
-import { formatDateVn, formatHourRange, formatNum, statusMeta } from './format';
+import { formatDateTimeVn, formatDateVn, formatHourRange, formatNum, statusMeta } from './format';
 
 export function openPrintableDossierPdf(dossier: DossierReport) {
   if (dossier.export_blocked || !dossier.integrity.chain_valid) {
@@ -20,9 +20,15 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
     ? `${window.location.origin}/audit/${dossier.integrity.audit_link_token}`
     : 'Chưa tạo đường dẫn chỉ đọc';
 
-  const generatedVn = new Date(dossier.generated_at).toLocaleString('vi-VN', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-  });
+  const generatedVn = formatDateTimeVn(dossier.generated_at);
+  const officialRetiredMwh = dossier.scope2.irec_la_gia_dinh_tinh_thu
+    ? 0
+    : dossier.scope2.irec_da_huy_mwh;
+  const officialMarketTco2 =
+    dossier.scope2.official_market_based_tco2 ??
+    (dossier.scope2.irec_la_gia_dinh_tinh_thu
+      ? dossier.scope2.location_based_tco2
+      : dossier.scope2.market_based_tco2);
 
   const gatesHtml = dossier.readiness_gates
     .map(
@@ -129,7 +135,7 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
     <div class="kpi"><div class="lbl">Tự dùng đủ điều kiện (ngoài Scope 2)</div><div class="val">${formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1)} kWh</div></div>
     <div class="kpi"><div class="lbl">Điện mua lưới (tính Scope 2)</div><div class="val">${formatNum(dossier.scope2.dien_mua_luoi_kwh, 1)} kWh</div></div>
     <div class="kpi"><div class="lbl">Scope 2 · Theo vị trí</div><div class="val">${formatNum(dossier.scope2.location_based_tco2, 3)} tCO₂</div></div>
-    <div class="kpi"><div class="lbl">Scope 2 · Theo thị trường${dossier.scope2.irec_la_gia_dinh_tinh_thu ? ' (Giả định)' : ''}</div><div class="val">${formatNum(dossier.scope2.market_based_tco2, 3)} tCO₂</div></div>
+    <div class="kpi"><div class="lbl">Scope 2 · Theo thị trường (Chính thức)</div><div class="val">${formatNum(officialMarketTco2, 3)} tCO₂</div></div>
   </div>
 
   <h2>1. Kết quả Cổng kiểm tra 4 điều kiện (Đạt 4/4)</h2>
@@ -143,7 +149,7 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
     <thead><tr><th>Hạng mục</th><th class="num">Sản lượng (MWh)</th><th class="num">Phát thải (tCO₂)</th><th>Ghi chú chuẩn GHG Protocol</th></tr></thead>
     <tbody>
       <tr><td>Scope 2 · Theo vị trí (Location-based)</td><td class="num">${formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)}</td><td class="num bold">${formatNum(dossier.scope2.location_based_tco2, 3)}</td><td>Tính trên toàn bộ điện mua từ lưới quốc gia</td></tr>
-      <tr><td>Scope 2 · Theo thị trường (Market-based)</td><td class="num">${formatNum(Math.max(0, dossier.scope2.dien_mua_luoi_mwh - dossier.scope2.irec_da_huy_mwh), 3)}</td><td class="num bold">${formatNum(dossier.scope2.market_based_tco2, 3)}</td><td>${dossier.scope2.irec_da_huy_mwh > 0 ? (dossier.scope2.irec_la_gia_dinh_tinh_thu ? `GIẢ ĐỊNH TÍNH THỬ (chưa có mã chứng chỉ): trừ ${formatNum(dossier.scope2.irec_da_huy_mwh, 3)} MWh` : `Trừ ${formatNum(dossier.scope2.irec_da_huy_mwh, 3)} MWh I-REC (Mã: ${dossier.scope2.irec_ma_chung_chi})`) : 'Chưa áp dụng chứng chỉ I-REC cho phần điện mua lưới'}</td></tr>
+      <tr><td>Scope 2 · Theo thị trường (Market-based chính thức)</td><td class="num">${formatNum(Math.max(0, dossier.scope2.dien_mua_luoi_mwh - officialRetiredMwh), 3)}</td><td class="num bold">${formatNum(officialMarketTco2, 3)}</td><td>${officialRetiredMwh > 0 ? `Đã khấu trừ ${formatNum(officialRetiredMwh, 3)} MWh I-REC (Mã chứng chỉ: ${dossier.scope2.irec_ma_chung_chi} · Chứng từ: ${dossier.scope2.irec_chung_minh})` : dossier.scope2.irec_la_gia_dinh_tinh_thu ? 'Không đưa giả định I-REC chưa có chứng từ vào bản in chính thức (giữ bằng số Theo vị trí)' : 'Chưa áp dụng chứng chỉ I-REC đã hủy cho phần điện mua lưới'}</td></tr>
       <tr><td><strong>Trình bày riêng:</strong> Điện mặt trời tự dùng tại chỗ</td><td class="num">${formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3)}</td><td class="num bold">0</td><td>Không nằm trong Scope 2 (tham chiếu phát thải lưới tránh được: ${formatNum(dossier.on_site_renewable.tham_chieu_phat_thai_luoi_tranh_duoc_tco2, 3)} tCO₂)</td></tr>
     </tbody>
   </table>

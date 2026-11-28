@@ -166,13 +166,11 @@ apiRouter.get('/dashboard', async (req, res) => {
     (l) => l.verification_status === 'rejected'
   );
 
-  // Sắp xếp nhật ký mới nhất lên trên theo thời gian thực
+  // Sắp xếp nhật ký mới nhất lên trên theo thứ tự ghi nhận thực tế (id DESC)
   const sortedLogs = [...snap.raw_telemetry_logs]
-    .sort((a, b) => Date.parse(b.server_received_at) - Date.parse(a.server_received_at) || b.id - a.id)
+    .sort((a, b) => b.id - a.id)
     .slice(0, 50);
-  const sortedAnchors = [...snap.hash_anchors].sort(
-    (a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at) || b.id - a.id
-  );
+  const sortedAnchors = [...snap.hash_anchors].sort((a, b) => b.id - a.id);
 
   res.json({
     storage_mode: store.getStorageMode(),
@@ -436,17 +434,102 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
     }
   }
 
-  // Kiểm tra chồng lấn thời gian toàn lô TRƯỚC khi ghi để đảm bảo tính nguyên tử (atomic)
-  const toImport: typeof parsedRows = [];
+  // Hàm so sánh số liệu giữa 2 dòng cùng khung giờ để phát hiện xung đột (thay vì bỏ qua âm thầm)
+  const eqNum = (a: number | null | undefined, b: number | null | undefined) => {
+    if (a == null && b == null) return true;
+    if (a == null || b == null) return false;
+    return Math.abs(a - b) < 0.001;
+  };
+  const isSameMetrics = (
+    a: {
+      tong_phat_kwh: number | null;
+      ban_luoi_kwh: number | null;
+      mua_luoi_kwh: number | null;
+      giam_sat_ban_luoi_kwh: number | null;
+    },
+    b: {
+      tong_phat_kwh: number | null;
+      ban_luoi_kwh: number | null;
+      mua_luoi_kwh: number | null;
+      giam_sat_ban_luoi_kwh: number | null;
+    }
+  ) =>
+    eqNum(a.tong_phat_kwh, b.tong_phat_kwh) &&
+    eqNum(a.ban_luoi_kwh, b.ban_luoi_kwh) &&
+    eqNum(a.mua_luoi_kwh, b.mua_luoi_kwh) &&
+    eqNum(a.giam_sat_ban_luoi_kwh, b.giam_sat_ban_luoi_kwh);
+
+  // Kiểm tra xung đột & chồng lấn toàn lô TRƯỚC khi ghi để đảm bảo tính nguyên tử (atomic)
+  const actions: Array<
+    | { kind: 'insert'; row: (typeof parsedRows)[number] }
+    | { kind: 'replace'; row: (typeof parsedRows)[number]; targetId: number; targetChainIndex: number }
+  > = [];
   let skippedDuplicates = 0;
 
   for (const row of parsedRows) {
-    if (store.hasHourlySlot(site.ma_he, row.bat_dau)) {
-      skippedDuplicates++;
-      continue;
-    }
     const rStart = Date.parse(row.bat_dau);
     const rEnd = Date.parse(row.ket_thuc);
+
+    // 1. Kiểm tra trùng lặp hoặc xung đột bên trong chính tệp CSV
+    const sameInBatch = actions.find((a) => Date.parse(a.row.bat_dau) === rStart);
+    if (sameInBatch) {
+      if (isSameMetrics(sameInBatch.row, row)) {
+        skippedDuplicates++;
+        continue;
+      }
+      res.status(400).json({
+        error: `Dòng ${row.lineNo} xung đột với dòng ${sameInBatch.row.lineNo} trong cùng tệp CSV: cùng khung giờ (${row.bat_dau}) nhưng số liệu khác nhau (Tổng phát ${sameInBatch.row.tong_phat_kwh ?? 'trống'} vs ${row.tong_phat_kwh ?? 'trống'} kWh).`,
+      });
+      return;
+    }
+
+    const overlapBatch = actions.find(
+      (a) => rStart < Date.parse(a.row.ket_thuc) && rEnd > Date.parse(a.row.bat_dau)
+    );
+    if (overlapBatch) {
+      res.status(400).json({
+        error: `Dòng ${row.lineNo}: Khung giờ (${row.bat_dau} – ${row.ket_thuc}) bị chồng lấn với dòng ${overlapBatch.row.lineNo} trong cùng tệp CSV.`,
+      });
+      return;
+    }
+
+    // 2. Kiểm tra với bản ghi hiệu lực đã có trong sổ cái
+    const existingSlot = store.getEffectiveHourlySlot(site.ma_he, row.bat_dau);
+    if (existingSlot) {
+      // Nếu bản ghi hiện tại đang bị lỗi bất thường vật lý hoặc thiếu dữ liệu -> cho phép nạp bản thay thế append-only!
+      if (
+        existingSlot.trang_thai === 'bat_thuong_vat_ly' ||
+        existingSlot.trang_thai === 'thieu_du_lieu'
+      ) {
+        if (
+          row.tong_phat_kwh === null ||
+          row.ban_luoi_kwh === null ||
+          (mucDuLieu === 'gio' && row.giam_sat_ban_luoi_kwh === null)
+        ) {
+          res.status(400).json({
+            error: `Dòng ${row.lineNo}: Không thể thay thế bản ghi #${existingSlot.chain_index} vì số liệu nạp lại vẫn thiếu nguồn (cần đủ Inverter, Công tơ EVN và Bộ giám sát IoT).`,
+          });
+          return;
+        }
+        actions.push({
+          kind: 'replace',
+          row,
+          targetId: existingSlot.id,
+          targetChainIndex: existingSlot.chain_index,
+        });
+        continue;
+      }
+
+      // Nếu bản ghi đã tồn tại hợp lệ -> giống hệt thì bỏ qua trùng lặp, khác số liệu thì báo lỗi xung đột!
+      if (isSameMetrics(existingSlot, row)) {
+        skippedDuplicates++;
+        continue;
+      }
+      res.status(400).json({
+        error: `Dòng ${row.lineNo}: Khung giờ (${row.bat_dau}) đã có trong sổ cái (#${existingSlot.chain_index}) nhưng số liệu khác (Tổng phát cũ: ${existingSlot.tong_phat_kwh ?? '—'} kWh, mới: ${row.tong_phat_kwh ?? '—'} kWh). Hệ thống không tự ghi đè sổ cái.`,
+      });
+      return;
+    }
 
     const overlapExisting = store.hasOverlappingHourlySlot(site.ma_he, row.bat_dau, row.ket_thuc);
     if (overlapExisting) {
@@ -456,38 +539,46 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
       return;
     }
 
-    const dupInBatch = toImport.find((p) => Date.parse(p.bat_dau) === rStart);
-    if (dupInBatch) {
-      skippedDuplicates++;
-      continue;
-    }
-
-    const overlapBatch = toImport.find((p) => rStart < Date.parse(p.ket_thuc) && rEnd > Date.parse(p.bat_dau));
-    if (overlapBatch) {
-      res.status(400).json({
-        error: `Dòng ${row.lineNo}: Khung giờ (${row.bat_dau} – ${row.ket_thuc}) bị chồng lấn với dòng ${overlapBatch.lineNo} trong cùng tệp CSV.`,
-      });
-      return;
-    }
-
-    toImport.push(row);
+    actions.push({ kind: 'insert', row });
   }
 
   const added: unknown[] = [];
-  for (const row of toImport) {
-    const rec = await store.appendHourlyFromInput({
-      ma_he: site.ma_he,
-      bat_dau: row.bat_dau,
-      ket_thuc: row.ket_thuc,
-      tong_phat_kwh: row.tong_phat_kwh,
-      ban_luoi_kwh: row.ban_luoi_kwh,
-      mua_luoi_kwh: row.mua_luoi_kwh,
-      giam_sat_ban_luoi_kwh: row.giam_sat_ban_luoi_kwh,
-      nguon_tong_phat: row.nguon_tong_phat,
-      nguon_ban_luoi: row.nguon_ban_luoi,
-      muc_du_lieu: mucDuLieu,
-    });
-    added.push(rec);
+  let replacedCount = 0;
+
+  try {
+    for (const act of actions) {
+      if (act.kind === 'replace') {
+        const rec = await store.appendReplacementForFaultyRecord(act.targetId, {
+          tong_phat_kwh: act.row.tong_phat_kwh!,
+          ban_luoi_kwh: act.row.ban_luoi_kwh!,
+          mua_luoi_kwh: act.row.mua_luoi_kwh,
+          giam_sat_ban_luoi_kwh: act.row.giam_sat_ban_luoi_kwh!,
+          nguon_tong_phat: act.row.nguon_tong_phat,
+          nguon_ban_luoi: act.row.nguon_ban_luoi,
+          replacement_reason: `Nạp lại số liệu đo đúng qua CSV thay cho bản ghi lỗi #${act.targetChainIndex}`,
+          evidence_note: 'Tệp CSV đối chiếu nạp lại',
+        });
+        added.push(rec);
+        replacedCount++;
+      } else {
+        const rec = await store.appendHourlyFromInput({
+          ma_he: site.ma_he,
+          bat_dau: act.row.bat_dau,
+          ket_thuc: act.row.ket_thuc,
+          tong_phat_kwh: act.row.tong_phat_kwh,
+          ban_luoi_kwh: act.row.ban_luoi_kwh,
+          mua_luoi_kwh: act.row.mua_luoi_kwh,
+          giam_sat_ban_luoi_kwh: act.row.giam_sat_ban_luoi_kwh,
+          nguon_tong_phat: act.row.nguon_tong_phat,
+          nguon_ban_luoi: act.row.nguon_ban_luoi,
+          muc_du_lieu: mucDuLieu,
+        });
+        added.push(rec);
+      }
+    }
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Lỗi nạp dữ liệu CSV.' });
+    return;
   }
 
   if (added.length > 0) {
@@ -495,7 +586,7 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
       actor.role,
       `${actor.full_name} (${actor.email})`,
       'import_csv',
-      `Nhập ${added.length} bản ghi (${mucDuLieu})${skippedDuplicates > 0 ? `, bỏ qua ${skippedDuplicates} dòng trùng` : ''}`
+      `Nhập ${added.length - replacedCount} bản ghi mới${replacedCount > 0 ? `, thay thế ${replacedCount} bản ghi lỗi` : ''} (${mucDuLieu})${skippedDuplicates > 0 ? `, bỏ qua ${skippedDuplicates} dòng trùng` : ''}`
     );
   }
 
@@ -503,14 +594,60 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
 
   res.status(added.length > 0 ? 201 : 200).json({
     imported: added.length,
+    replaced: replacedCount,
     skipped_duplicates: skippedDuplicates,
     monthly_bill: updatedBill,
     records: added,
     message:
       added.length === 0 && skippedDuplicates > 0
-        ? `Bỏ qua toàn bộ ${skippedDuplicates} dòng vì khung giờ đã tồn tại trong sổ cái (chống trùng lặp).`
-        : `Đã nạp ${added.length} bản ghi mới và tự động tính lại Bước 4 EVN (sai lệch bán lưới hiện tại: ${updatedBill.sai_lech_pct.toLocaleString('vi-VN')}%).`,
+        ? `Bỏ qua toàn bộ ${skippedDuplicates} dòng vì khung giờ và số liệu đã tồn tại giống hệt trong sổ cái.`
+        : replacedCount > 0
+          ? `Đã nạp ${added.length - replacedCount} bản ghi mới và tạo ${replacedCount} bản ghi thay thế nối tiếp vào chuỗi SHA-256 (giữ nguyên bản gốc). Bước 4 EVN kỳ ${updatedBill.ky_chot}: sai lệch ${updatedBill.sai_lech_pct.toLocaleString('vi-VN')}%.`
+          : `Đã nạp ${added.length} bản ghi mới và tự động tính lại Bước 4 EVN (${updatedBill.ky_chot}: sai lệch ${updatedBill.sai_lech_pct.toLocaleString('vi-VN')}%).`,
   });
+});
+
+// Nạp bản ghi thay thế số đo đúng cho giờ bất thường vật lý / thiếu dữ liệu (Append-Only, giữ nguyên bản gốc!)
+apiRouter.post('/reconciliation/replace', async (req, res) => {
+  const actor = requireAuth(req, res, ['nha_may', 'quan_tri']);
+  if (!actor) return;
+  const schema = z.object({
+    ref_record_id: z.number().int().positive(),
+    tong_phat_kwh: z.number().nonnegative(),
+    ban_luoi_kwh: z.number().nonnegative(),
+    mua_luoi_kwh: z.number().nonnegative().nullable().optional(),
+    giam_sat_ban_luoi_kwh: z.number().nonnegative(),
+    replacement_reason: z.string().trim().min(5, 'Lý do thay thế cần tối thiểu 5 ký tự.'),
+    evidence_note: z.string().trim().min(3, 'Ghi chú bằng chứng cần tối thiểu 3 ký tự.'),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Số liệu thay thế không hợp lệ.' });
+    return;
+  }
+  try {
+    await store.syncFromSupabase();
+    const rec = await store.appendReplacementForFaultyRecord(parsed.data.ref_record_id, {
+      tong_phat_kwh: parsed.data.tong_phat_kwh,
+      ban_luoi_kwh: parsed.data.ban_luoi_kwh,
+      mua_luoi_kwh: parsed.data.mua_luoi_kwh ?? null,
+      giam_sat_ban_luoi_kwh: parsed.data.giam_sat_ban_luoi_kwh,
+      replacement_reason: parsed.data.replacement_reason,
+      evidence_note: parsed.data.evidence_note,
+    });
+    await store.logAccess(
+      actor.role,
+      `${actor.full_name} (${actor.email})`,
+      'replace_faulty_record',
+      `Bản ghi thay thế #${rec.chain_index} cho bản ghi lỗi #${parsed.data.ref_record_id}`
+    );
+    res.status(201).json({
+      record: rec,
+      monthly_bill: store.getSnapshot().monthly_bill,
+    });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Lỗi nạp bản ghi thay thế.' });
+  }
 });
 
 // Giải trình giờ lệch nguồn: CHỈ Nhà máy được giải trình (Quản trị KHÔNG giải trình thay nhà máy!) & CẤM giải trình bất thường vật lý!

@@ -89,6 +89,25 @@ test('Chặn giờ lẻ 09:30-10:30, kiểm tra mốc tròn 1 giờ & bất thư
   assert.equal(anomaly.trang_thai, 'bat_thuong_vat_ly');
   assert.equal(anomaly.tu_dung_kwh, null);
   assert.equal(anomaly.lech_nguon_pct, null);
+
+  // Thiếu nguồn IoT ở dữ liệu theo giờ -> PHẢI đánh dấu thieu_du_lieu & tu_dung_kwh = null
+  const missingIot = reconcileHourlyRecord(
+    {
+      ma_he: seed.site.ma_he,
+      bat_dau: '2027-01-16T10:00:00+07:00',
+      ket_thuc: '2027-01-16T11:00:00+07:00',
+      tong_phat_kwh: 100,
+      ban_luoi_kwh: 25,
+      mua_luoi_kwh: 50,
+      giam_sat_ban_luoi_kwh: null,
+      nguon_tong_phat: 'inverter_api',
+      nguon_ban_luoi: 'cong_to',
+      muc_du_lieu: 'gio',
+    },
+    seed.site
+  );
+  assert.equal(missingIot.trang_thai, 'thieu_du_lieu');
+  assert.equal(missingIot.tu_dung_kwh, null);
 });
 
 test('Cổng kiểm tra 4 điều kiện: trượt Bước 4 EVN (>2%) hoặc sửa lén chuỗi đều khóa xuất hồ sơ', () => {
@@ -144,6 +163,30 @@ test('Scope 2 chuẩn GHG Protocol, phân biệt giả định I-REC & giới h�
   assert.equal(dossier.scope2.irec_la_gia_dinh_tinh_thu, true);
   assert.equal(dossier.scope2.irec_da_huy_mwh, dossier.scope2.dien_mua_luoi_mwh);
   assert.equal(dossier.scope2.market_based_tco2, 0);
+  // Số chính thức cho tuyên bố & PDF KHÔNG được dùng giả định 0 tCO2 chưa có chứng từ
+  assert.equal(dossier.scope2.official_market_based_tco2, dossier.scope2.location_based_tco2);
+  assert.equal(
+    dossier.metadata_disclosure.tuyen_bo_de_xuat.includes('chính thức: 0 tCO₂'),
+    false
+  );
+
+  // Bước 4 tách theo kỳ: thêm bản ghi tháng 02/2027 không làm lệch biên bản 01/2027
+  const febRecord = {
+    ...seed.hourly_records[0],
+    id: 99,
+    chain_index: 99,
+    bat_dau: '2027-02-01T09:00:00+07:00',
+    ket_thuc: '2027-02-01T10:00:00+07:00',
+    ban_luoi_kwh: 5000,
+  };
+  const janBill = reconcileMonthlyBill(
+    [...seed.hourly_records, febRecord],
+    222.5,
+    1495.0,
+    '01/2027 (Dữ liệu ngày mẫu)'
+  );
+  assert.equal(janBill.dat_nguong_2pct, true);
+  assert.equal(janBill.he_thong_ban_luoi_kwh, 220.8);
 
   const serialized = JSON.stringify(dossier).toLowerCase();
   assert.equal(serialized.includes('cbam'), false);

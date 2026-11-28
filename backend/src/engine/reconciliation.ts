@@ -46,6 +46,43 @@ function extractVnHour(isoTimestamp: string): number {
   return (d.getUTCHours() + 7) % 24;
 }
 
+/**
+ * Lấy chuỗi YYYY-MM theo múi giờ Việt Nam (UTC+7) của 1 mốc thời gian ISO
+ */
+export function extractVnYearMonth(isoTimestamp: string): string | null {
+  const matchOffset = isoTimestamp.match(/^(\d{4})-(\d{2})-\d{2}T.*\+07:00$/);
+  if (matchOffset) return `${matchOffset[1]}-${matchOffset[2]}`;
+  const ms = Date.parse(isoTimestamp);
+  if (!Number.isFinite(ms)) return null;
+  const vn = new Date(ms + 7 * 3600 * 1000);
+  const y = vn.getUTCFullYear();
+  const m = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+/**
+ * Tách tháng/năm (YYYY-MM) từ tên kỳ chốt (VD: "01/2027 (Dữ liệu ngày mẫu)" -> "2027-01")
+ */
+export function extractPeriodYearMonth(kyChot: string): string | null {
+  const mMy = kyChot.match(/\b(0?[1-9]|1[0-2])[/-](20\d{2})\b/);
+  if (mMy) {
+    return `${mMy[2]}-${mMy[1].padStart(2, '0')}`;
+  }
+  const yMm = kyChot.match(/\b(20\d{2})[/-](0?[1-9]|1[0-2])\b/);
+  if (yMm) {
+    return `${yMm[1]}-${yMm[2].padStart(2, '0')}`;
+  }
+  return null;
+}
+
+/**
+ * Chuẩn hóa khóa định danh 1 khung giờ (ma_he + epoch ms) để đối chiếu chính xác bất kể múi giờ (+07:00 hay Z)
+ */
+export function buildHourlySlotKey(maHe: string, batDau: string): string {
+  const ms = Date.parse(batDau);
+  return `${maHe}|${Number.isFinite(ms) ? ms : batDau}`;
+}
+
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
@@ -111,12 +148,20 @@ export function reconcileHourlyRecord(
   let tu_dung_kwh: number | null = null;
   let lech_nguon_pct: number | null = null;
 
-  // Bước 1: Đủ dữ liệu
+  // Bước 1: Đủ dữ liệu (dữ liệu theo giờ bắt buộc đủ cả 3 nguồn độc lập: Inverter, Công tơ EVN, Bộ giám sát IoT)
   if (input.tong_phat_kwh === null || input.tong_phat_kwh === undefined) {
     flag_reasons.push('Thiếu số liệu tổng sản lượng phát từ Inverter (không tự điền số ước tính).');
   }
   if (input.ban_luoi_kwh === null || input.ban_luoi_kwh === undefined) {
     flag_reasons.push('Thiếu số liệu sản lượng bán lưới từ công tơ (không tự điền số ước tính).');
+  }
+  if (
+    muc_du_lieu === 'gio' &&
+    (input.giam_sat_ban_luoi_kwh === null || input.giam_sat_ban_luoi_kwh === undefined)
+  ) {
+    flag_reasons.push(
+      'Thiếu số liệu bán lưới từ Bộ giám sát IoT (Điểm B) — không đủ 3 nguồn độc lập, không tự ước tính.'
+    );
   }
 
   if (flag_reasons.length > 0) {
@@ -223,9 +268,11 @@ export function getEffectiveHourlyRecords(records: HourlyRecord[]): HourlyRecord
   const bySlot = new Map<string, HourlyRecord>();
   const sorted = [...records].sort((a, b) => a.chain_index - b.chain_index);
   for (const r of sorted) {
-    bySlot.set(`${r.ma_he}|${r.bat_dau}`, r);
+    bySlot.set(buildHourlySlotKey(r.ma_he, r.bat_dau), r);
   }
-  return Array.from(bySlot.values()).sort((a, b) => a.bat_dau.localeCompare(b.bat_dau));
+  return Array.from(bySlot.values()).sort(
+    (a, b) => Date.parse(a.bat_dau) - Date.parse(b.bat_dau) || a.chain_index - b.chain_index
+  );
 }
 
 export function reconcileMonthlyBill(
@@ -235,8 +282,14 @@ export function reconcileMonthlyBill(
   kyChot: string
 ): MonthlyBillSummary {
   const effective = getEffectiveHourlyRecords(records);
-  const systemExport = round3(effective.reduce((acc, r) => acc + (r.ban_luoi_kwh ?? 0), 0));
-  const systemImport = round3(effective.reduce((acc, r) => acc + (r.mua_luoi_kwh ?? 0), 0));
+  const targetYm = extractPeriodYearMonth(kyChot);
+  const periodRecords = targetYm
+    ? effective.filter((r) => extractVnYearMonth(r.bat_dau) === targetYm)
+    : effective;
+  const otherPeriodCount = effective.length - periodRecords.length;
+
+  const systemExport = round3(periodRecords.reduce((acc, r) => acc + (r.ban_luoi_kwh ?? 0), 0));
+  const systemImport = round3(periodRecords.reduce((acc, r) => acc + (r.mua_luoi_kwh ?? 0), 0));
   const saiLechExportPct = round2(
     (Math.abs(systemExport - evnExportKwh) / Math.max(evnExportKwh, 1)) * 100
   );
@@ -244,6 +297,10 @@ export function reconcileMonthlyBill(
     (Math.abs(systemImport - evnImportKwh) / Math.max(evnImportKwh, 1)) * 100
   );
   const dat = saiLechExportPct < 2.0;
+
+  const periodScopeNote = targetYm
+    ? `Kỳ ${targetYm.slice(5)}/${targetYm.slice(0, 4)} (${periodRecords.length} bản ghi${otherPeriodCount > 0 ? `, tách riêng ${otherPeriodCount} bản ghi thuộc kỳ khác` : ''})`
+    : `${periodRecords.length} bản ghi`;
 
   return {
     ky_chot: kyChot,
@@ -256,8 +313,8 @@ export function reconcileMonthlyBill(
     dat_nguong_2pct: dat,
     ngay_cap_nhat: new Date().toISOString(),
     ghi_chu: dat
-      ? `Khớp biên bản chốt chỉ số điện lực (sai lệch bán lưới ${fmtVi(saiLechExportPct, 2)}% < 2%; sai lệch mua lưới ${fmtVi(saiLechImportPct, 2)}%).`
-      : `Cảnh báo: Sai lệch tổng bán lưới (${fmtVi(saiLechExportPct, 2)}%) vượt ngưỡng 2% so với biên bản điện lực — đang khóa xuất hồ sơ.`,
+      ? `${periodScopeNote}: Khớp biên bản chốt chỉ số điện lực (sai lệch bán lưới ${fmtVi(saiLechExportPct, 2)}% < 2%; mua lưới ${fmtVi(saiLechImportPct, 2)}%).`
+      : `${periodScopeNote}: Cảnh báo sai lệch tổng bán lưới (${fmtVi(saiLechExportPct, 2)}%) vượt ngưỡng 2% so với biên bản điện lực — đang khóa xuất hồ sơ.`,
   };
 }
 
@@ -393,6 +450,9 @@ export function buildDossierReport(
   const netMarketGridMwh = round3(Math.max(0, purchasedGridMwh - retiredIrecMwh));
   const locationBasedTco2 = round3(purchasedGridMwh * factor);
   const marketBasedTco2 = round3(netMarketGridMwh * factor);
+  // Số Market-based chính thức cho tuyên bố & bản in PDF: KHÔNG áp dụng I-REC giả định chưa có chứng từ!
+  const officialRetiredIrecMwh = isHypotheticalIrec ? 0 : retiredIrecMwh;
+  const officialMarketBasedTco2 = isHypotheticalIrec ? locationBasedTco2 : marketBasedTco2;
 
   const onSiteSelfUseMwh = round3(eligibleSelfUseKwh / 1000);
   const referenceAvoidedGridTco2 = round3(onSiteSelfUseMwh * factor);
@@ -402,13 +462,13 @@ export function buildDossierReport(
     ? 'Kết hợp theo giờ & mức tháng (không nội suy giờ)'
     : 'Đo trực tiếp theo giờ (1 giờ/bản ghi)';
 
-  const sortedAnchors = [...anchors].sort((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at));
+  const sortedAnchors = [...anchors].sort((a, b) => b.id - a.id);
   const latestAnchor = sortedAnchors.length > 0 ? sortedAnchors[0] : null;
   const activeAuditLink = auditLinks.find((l) => l.is_active) || null;
 
   const statementText = exportBlocked
     ? `KHÔNG HỢP LỆ — ${block_reason}`
-    : `Trong kỳ báo cáo, ${site.ten_nha_may} tự sản xuất và tiêu thụ tại chỗ ${fmtVi(eligibleSelfUseKwh, 1)} kWh (${fmtVi(onSiteSelfUseMwh, 3)} MWh) điện mặt trời áp mái, đáp ứng ${fmtVi(selfUseRatioPct, 1)}% tổng điện tiêu thụ nhà máy; đồng thời mua ${fmtVi(totalImportKwh, 1)} kWh (${fmtVi(purchasedGridMwh, 3)} MWh) điện từ lưới quốc gia (Scope 2 theo vị trí: ${fmtVi(locationBasedTco2, 3)} tCO₂; theo thị trường: ${fmtVi(marketBasedTco2, 3)} tCO₂${isHypotheticalIrec ? ' — đang dùng giả định I-REC chưa có chứng từ' : ''}). Số liệu đo theo giờ, đối chiếu với công tơ đã kiểm định (${site.so_hieu_cong_to}).`;
+    : `Trong kỳ báo cáo, ${site.ten_nha_may} tự sản xuất và tiêu thụ tại chỗ ${fmtVi(eligibleSelfUseKwh, 1)} kWh (${fmtVi(onSiteSelfUseMwh, 3)} MWh) điện mặt trời áp mái, đáp ứng ${fmtVi(selfUseRatioPct, 1)}% tổng điện tiêu thụ nhà máy; đồng thời mua ${fmtVi(totalImportKwh, 1)} kWh (${fmtVi(purchasedGridMwh, 3)} MWh) điện từ lưới quốc gia (Scope 2 theo vị trí: ${fmtVi(locationBasedTco2, 3)} tCO₂; theo thị trường chính thức: ${fmtVi(officialMarketBasedTco2, 3)} tCO₂${officialRetiredIrecMwh > 0 ? `, đã khấu trừ ${fmtVi(officialRetiredIrecMwh, 3)} MWh I-REC mã ${certCode}` : ''}). Số liệu đo theo giờ, đối chiếu với công tơ đã kiểm định (${site.so_hieu_cong_to}).`;
 
   return {
     generated_at: new Date().toISOString(),
@@ -448,6 +508,7 @@ export function buildDossierReport(
       irec_la_gia_dinh_tinh_thu: isHypotheticalIrec,
       location_based_tco2: locationBasedTco2,
       market_based_tco2: marketBasedTco2,
+      official_market_based_tco2: officialMarketBasedTco2,
       chu_thich:
         'Theo GHG Protocol Scope 2 Guidance: cả hai phương pháp Theo vị trí và Theo thị trường chỉ tính trên phần điện mua từ lưới. Điện mặt trời tự phát tự dùng tại chỗ có phát thải Scope 2 bằng 0 và được trình bày tách riêng bên dưới.',
     },

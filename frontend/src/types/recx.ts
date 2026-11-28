@@ -268,6 +268,7 @@ export interface DossierReport {
     irec_la_gia_dinh_tinh_thu: boolean;
     location_based_tco2: number;
     market_based_tco2: number;
+    official_market_based_tco2: number;
     chu_thich: string;
   };
   on_site_renewable: {

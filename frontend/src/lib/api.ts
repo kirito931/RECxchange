@@ -95,6 +95,7 @@ export const api = {
   importCsv: (csv: string, muc_du_lieu: 'gio' | 'thang') =>
     request<{
       imported: number;
+      replaced?: number;
       skipped_duplicates: number;
       monthly_bill?: MonthlyBillSummary;
       message: string;
@@ -111,6 +112,20 @@ export const api = {
     request('/reconciliation/explain', {
       method: 'POST',
       body: JSON.stringify({ ref_record_id, adjustment_reason, evidence_note }),
+    }),
+
+  replaceFaultyRecord: (payload: {
+    ref_record_id: number;
+    tong_phat_kwh: number;
+    ban_luoi_kwh: number;
+    mua_luoi_kwh: number | null;
+    giam_sat_ban_luoi_kwh: number;
+    replacement_reason: string;
+    evidence_note: string;
+  }) =>
+    request<{ record: unknown; monthly_bill?: MonthlyBillSummary }>('/reconciliation/replace', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   updateMonthlyBill: (

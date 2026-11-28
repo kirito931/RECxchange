@@ -54,19 +54,19 @@ export function formatTimeShort(iso: string): string {
 export function formatDateTimeVn(iso: string): string {
   try {
     const d = new Date(iso);
-    const date = d.toLocaleDateString('vi-VN', {
+    if (Number.isNaN(d.getTime())) return iso;
+    const parts = new Intl.DateTimeFormat('en-GB', {
       timeZone: 'Asia/Ho_Chi_Minh',
       day: '2-digit',
       month: '2-digit',
-    });
-    const time = d.toLocaleTimeString('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
       hour12: false,
-    });
-    return `${date} ${time}`;
+    }).formatToParts(d);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+    return `${get('day')}/${get('month')}/${get('year')} ${get('hour')}:${get('minute')}:${get('second')}`;
   } catch {
     return iso;
   }

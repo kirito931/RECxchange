@@ -19,8 +19,8 @@ interface ReconciliationPageProps {
 }
 
 const SAMPLE_EVN_CSV = `bat_dau,ket_thuc,tong_phat_kwh,ban_luoi_kwh,mua_luoi_kwh,giam_sat_ban_luoi_kwh,nguon_tong_phat,nguon_ban_luoi
-2027-01-16T09:00:00+07:00,2027-01-16T10:00:00+07:00,250.5,24.2,98.0,24.5,inverter_api,cong_to
-2027-01-16T10:00:00+07:00,2027-01-16T11:00:00+07:00,312.0,30.0,91.5,34.8,inverter_api,cong_to`;
+2027-02-01T09:00:00+07:00,2027-02-01T10:00:00+07:00,250.5,24.2,98.0,24.5,inverter_api,cong_to
+2027-02-01T10:00:00+07:00,2027-02-01T11:00:00+07:00,312.0,30.0,91.5,34.8,inverter_api,cong_to`;
 
 export function ReconciliationPage({
   dashboard,
@@ -37,6 +37,16 @@ export function ReconciliationPage({
   const [reason, setReason] = useState('');
   const [evidence, setEvidence] = useState('');
   const [explainErr, setExplainErr] = useState<string | null>(null);
+
+  // Biểu mẫu nạp bản thay thế số đo đúng cho giờ bất thường vật lý / thiếu dữ liệu
+  const [replaceFlagId, setReplaceFlagId] = useState<number | null>(null);
+  const [repGen, setRepGen] = useState('');
+  const [repExp, setRepExp] = useState('');
+  const [repImp, setRepImp] = useState('');
+  const [repIot, setRepIot] = useState('');
+  const [repReason, setRepReason] = useState('');
+  const [repEvidence, setRepEvidence] = useState('');
+  const [replaceErr, setReplaceErr] = useState<string | null>(null);
 
   const [csvText, setCsvText] = useState(SAMPLE_EVN_CSV);
   const [granularity, setGranularity] = useState<'gio' | 'thang'>('gio');
@@ -90,6 +100,80 @@ export function ReconciliationPage({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Lỗi gửi giải trình';
       setExplainErr(msg);
+      onNotify(msg, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openReplaceForm(r: DashboardPayload['effective_hourly'][number]) {
+    if (replaceFlagId === r.id) {
+      setReplaceFlagId(null);
+      return;
+    }
+    setSelectedFlagId(null);
+    setReplaceFlagId(r.id);
+    setReplaceErr(null);
+    setRepGen(r.tong_phat_kwh !== null ? String(r.tong_phat_kwh) : '');
+    setRepExp(r.ban_luoi_kwh !== null ? String(r.ban_luoi_kwh) : '');
+    setRepImp(r.mua_luoi_kwh !== null ? String(r.mua_luoi_kwh) : '90');
+    setRepIot(
+      r.giam_sat_ban_luoi_kwh !== null
+        ? String(r.giam_sat_ban_luoi_kwh)
+        : r.ban_luoi_kwh !== null
+          ? String(r.ban_luoi_kwh)
+          : ''
+    );
+    setRepReason('');
+    setRepEvidence('');
+  }
+
+  async function handleReplaceSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!replaceFlagId) return;
+    const genVal = Number(repGen);
+    const expVal = Number(repExp);
+    const iotVal = Number(repIot);
+    const impVal = repImp.trim() === '' ? null : Number(repImp);
+    if (!Number.isFinite(genVal) || !Number.isFinite(expVal) || !Number.isFinite(iotVal)) {
+      const msg = 'Vui lòng nhập đủ 3 số đo hợp lệ (Tổng phát, Bán lưới EVN và IoT giám sát).';
+      setReplaceErr(msg);
+      onNotify(msg, 'err');
+      return;
+    }
+    if (repReason.trim().length < 5) {
+      const msg = 'Vui lòng nhập lý do thay thế số đo (tối thiểu 5 ký tự).';
+      setReplaceErr(msg);
+      onNotify(msg, 'err');
+      return;
+    }
+    if (repEvidence.trim().length < 3) {
+      const msg = 'Vui lòng nhập ghi chú chứng từ / ảnh công tơ đối chiếu (tối thiểu 3 ký tự).';
+      setReplaceErr(msg);
+      onNotify(msg, 'err');
+      return;
+    }
+    setReplaceErr(null);
+    setBusy(true);
+    try {
+      const res = await api.replaceFaultyRecord({
+        ref_record_id: replaceFlagId,
+        tong_phat_kwh: genVal,
+        ban_luoi_kwh: expVal,
+        mua_luoi_kwh: impVal,
+        giam_sat_ban_luoi_kwh: iotVal,
+        replacement_reason: repReason.trim(),
+        evidence_note: repEvidence.trim(),
+      });
+      if (res.monthly_bill) setBillOverride(res.monthly_bill);
+      setReplaceFlagId(null);
+      onRefresh();
+      onNotify(
+        'Đã ghi thêm bản ghi THAY THẾ nối tiếp vào chuỗi SHA-256 (giữ nguyên bản gốc) và cập nhật lại Bước 4 EVN.'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Lỗi nạp bản ghi thay thế';
+      setReplaceErr(msg);
       onNotify(msg, 'err');
     } finally {
       setBusy(false);
@@ -255,6 +339,10 @@ export function ReconciliationPage({
             flaggedRecords.map((r) => {
               const st = statusMeta(r.trang_thai);
               const isOpen = selectedFlagId === r.id;
+              const isReplaceOpen = replaceFlagId === r.id;
+              const canReplace =
+                canEdit &&
+                (r.trang_thai === 'bat_thuong_vat_ly' || r.trang_thai === 'thieu_du_lieu');
               return (
                 <div
                   key={r.id}
@@ -310,17 +398,144 @@ export function ReconciliationPage({
                     )}
 
                     {r.trang_thai === 'bat_thuong_vat_ly' && (
-                      <span className="text-[11.5px] px-2.5 py-1 bg-[#FDF0EF] border border-[#E4A19C] text-[#A8271E] font-semibold rounded-[4px] max-w-xs">
-                        Không được giải trình — bắt buộc kiểm tra &amp; nạp lại số liệu đo đúng
-                      </span>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <span className="text-[11px] px-2.5 py-1 bg-[#FDF0EF] border border-[#E4A19C] text-[#A8271E] font-semibold rounded-[4px]">
+                          Không được giải trình — bắt buộc nạp số liệu đo đúng
+                        </span>
+                        {canReplace && (
+                          <button
+                            type="button"
+                            onClick={() => openReplaceForm(r)}
+                            className="px-3 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
+                          >
+                            {isReplaceOpen ? 'Đóng mẫu thay thế' : 'Nạp bản thay thế số đo đúng'}
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {r.trang_thai === 'thieu_du_lieu' && (
-                      <span className="text-[11.5px] px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] text-[#556250] rounded-[4px]">
-                        Thiếu dữ liệu — không tự nội suy
-                      </span>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <span className="text-[11px] px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] text-[#556250] rounded-[4px]">
+                          Thiếu dữ liệu nguồn — không tự nội suy
+                        </span>
+                        {canReplace && (
+                          <button
+                            type="button"
+                            onClick={() => openReplaceForm(r)}
+                            className="px-3 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
+                          >
+                            {isReplaceOpen ? 'Đóng mẫu thay thế' : 'Bổ sung đủ 3 nguồn (Thay thế)'}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
+
+                  {isReplaceOpen && canReplace && (
+                    <form
+                      onSubmit={handleReplaceSubmit}
+                      noValidate
+                      className="mt-3 pt-3 border-t border-[#E5C17A] space-y-3"
+                    >
+                      <div className="text-[11.5px] text-[#2A581B] font-medium">
+                        Bản ghi thay thế sẽ được ghi thêm (append-only) vào chuỗi SHA-256 với nhãn{' '}
+                        <strong>Thay thế #{r.id}</strong> — bản gốc vẫn được giữ nguyên để kiểm toán.
+                      </div>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-[12px]">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
+                            Tổng phát Inverter (kWh) *
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={repGen}
+                            onChange={(e) => setRepGen(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-[#CFDABC] rounded-[4px] font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
+                            Bán lưới EVN (kWh) *
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={repExp}
+                            onChange={(e) => setRepExp(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-[#CFDABC] rounded-[4px] font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
+                            IoT giám sát bán lưới (kWh) *
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={repIot}
+                            onChange={(e) => setRepIot(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-[#CFDABC] rounded-[4px] font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
+                            Mua lưới EVN (kWh)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={repImp}
+                            onChange={(e) => setRepImp(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-white border border-[#CFDABC] rounded-[4px] font-mono"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
+                            Lý do nạp bản thay thế (tối thiểu 5 ký tự) *
+                          </label>
+                          <input
+                            value={repReason}
+                            onChange={(e) => setRepReason(e.target.value)}
+                            placeholder="VD: Đọc lại chỉ số gốc từ công tơ EVN & cảm biến IoT sau lỗi truyền."
+                            className="w-full px-3 py-1.5 text-[12px] bg-white border border-[#CFDABC] rounded-[4px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
+                            Bằng chứng đối chiếu (tối thiểu 3 ký tự) *
+                          </label>
+                          <input
+                            value={repEvidence}
+                            onChange={(e) => setRepEvidence(e.target.value)}
+                            placeholder="VD: Biên bản đọc chỉ số công tơ EVN & log RS485"
+                            className="w-full px-3 py-1.5 text-[12px] bg-white border border-[#CFDABC] rounded-[4px]"
+                          />
+                        </div>
+                      </div>
+                      {replaceErr && (
+                        <div className="text-[12px] text-[#A8271E] font-medium bg-[#FDF0EF] border border-[#E4A19C] rounded-[4px] px-3 py-2">
+                          {replaceErr}
+                        </div>
+                      )}
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="px-4 py-2 text-[12.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
+                        >
+                          Lưu bản ghi THAY THẾ vào chuỗi chống sửa
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   {isOpen && (
                     <form
@@ -501,7 +716,8 @@ export function ReconciliationPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11.5px] text-[#556250]">
-                Bắt buộc mốc tròn 1 giờ (chặn 09:30–10:30), chống chồng lấn &amp; tự tính lại Bước 4 EVN.
+                CSV mẫu thuộc kỳ 02/2027 (không làm lệch biên bản 01/2027). Bắt buộc đủ 3 nguồn, mốc
+                tròn 1 giờ &amp; chặn xung đột số liệu.
               </span>
               <button
                 type="button"
