@@ -22,7 +22,9 @@ export function HeaderBar({
   loading,
 }: HeaderBarProps) {
   const { site, chain_integrity, demo_mode } = dashboard;
-  const exportBlocked = !chain_integrity.valid;
+  const exportBlocked = dashboard.export_blocked || !chain_integrity.valid;
+  const passedGates = (dashboard.readiness_gates || []).filter((g) => g.passed).length;
+  const totalGates = (dashboard.readiness_gates || []).length || 4;
 
   return (
     <header className="no-print sticky top-0 z-20 bg-white border-b border-[#CFDABC] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -100,6 +102,7 @@ export function HeaderBar({
           type="button"
           onClick={onExportDossier}
           disabled={exportBlocked}
+          title={exportBlocked ? dashboard.block_reason || 'Chưa đạt đủ 4 điều kiện cổng kiểm tra' : 'Xuất hồ sơ điện sạch'}
           className={`px-3 sm:px-4 py-2 text-[12.5px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 border transition-colors ${
             exportBlocked
               ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C] cursor-not-allowed'
@@ -109,7 +112,7 @@ export function HeaderBar({
           {exportBlocked ? (
             <>
               <Lock className="w-3.5 h-3.5" />
-              <span>Khóa xuất</span>
+              <span>Khóa xuất ({passedGates}/{totalGates})</span>
             </>
           ) : (
             <>

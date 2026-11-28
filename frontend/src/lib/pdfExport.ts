@@ -1,34 +1,58 @@
 import type { DossierReport } from '../types/recx';
-import { formatHourRange, formatNum } from './format';
+import { formatDateVn, formatHourRange, formatNum, statusMeta } from './format';
 
 export function openPrintableDossierPdf(dossier: DossierReport) {
   if (dossier.export_blocked || !dossier.integrity.chain_valid) {
     alert(
-      'KHÔNG THỂ XUẤT PDF: Chuỗi mã băm SHA-256 phát hiện can thiệp dữ liệu. Vui lòng kiểm tra mục Nhật ký chống sửa.'
+      dossier.block_reason ||
+        'KHÔNG THỂ XUẤT PDF: Hồ sơ chưa đạt đủ 4 điều kiện cổng kiểm tra. Vui lòng kiểm tra mục Nhật ký chống sửa hoặc Đối chiếu nguồn.'
     );
     return;
   }
 
-  const win = window.open('', '_blank', 'width=1024,height=840');
+  const win = window.open('', '_blank', 'width=1060,height=860');
   if (!win) {
-    alert('Trình duyệt đang chặn cửa sổ bật lên (pop-up). Vui lòng cho phép pop-up để xuất PDF.');
+    alert('Trình duyệt đang chặn cửa sổ bật lên (pop-up). Vui lòng cho phép pop-up hoặc dùng nút "Xem bản in PDF".');
     return;
   }
 
-  const rowsHtml = dossier.hourly_records
+  const auditUrl = dossier.integrity.audit_link_token
+    ? `${window.location.origin}/audit/${dossier.integrity.audit_link_token}`
+    : 'Chưa tạo đường dẫn chỉ đọc';
+
+  const generatedVn = new Date(dossier.generated_at).toLocaleString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+  });
+
+  const gatesHtml = dossier.readiness_gates
     .map(
-      (r) => `
+      (g) => `
       <tr>
+        <td><strong>${g.passed ? '✓ ĐẠT' : '✕ CHƯA ĐẠT'}</strong></td>
+        <td>${g.label}</td>
+        <td>${g.detail}</td>
+      </tr>`
+    )
+    .join('');
+
+  const rowsHtml = dossier.hourly_records
+    .map((r) => {
+      const included = r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
+      const st = statusMeta(r.trang_thai);
+      return `
+      <tr class="${included ? '' : 'excluded'}">
+        <td>${formatDateVn(r.bat_dau)}</td>
         <td>${formatHourRange(r.bat_dau, r.ket_thuc)}</td>
         <td class="num">${formatNum(r.tong_phat_kwh, 1)}</td>
         <td class="num">${formatNum(r.ban_luoi_kwh, 1)}</td>
         <td class="num">${formatNum(r.giam_sat_ban_luoi_kwh, 1)}</td>
         <td class="num bold">${formatNum(r.tu_dung_kwh, 1)}</td>
         <td class="num">${formatNum(r.mua_luoi_kwh, 1)}</td>
-        <td>${r.trang_thai}</td>
-        <td class="mono">${r.record_hash.slice(0, 14)}…</td>
-      </tr>`
-    )
+        <td>${st.label}</td>
+        <td><strong>${included ? 'Đưa vào hồ sơ' : 'Loại trừ'}</strong></td>
+        <td class="mono">${r.record_hash.slice(0, 12)}…</td>
+      </tr>`;
+    })
     .join('');
 
   const checklistHtml = dossier.irec_checklist
@@ -51,28 +75,29 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; }
-    body { font-family: 'Lexend', sans-serif; color: #1D251A; margin: 28px; font-size: 12px; line-height: 1.5; }
-    .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #2A581B; padding-bottom: 14px; margin-bottom: 18px; }
+    body { font-family: 'Lexend', sans-serif; color: #1D251A; margin: 26px; font-size: 11.5px; line-height: 1.5; }
+    .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #2A581B; padding-bottom: 12px; margin-bottom: 14px; }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .brand img { width: 52px; height: 52px; border-radius: 50%; border: 1px solid #CFDABC; }
-    .brand h1 { margin: 0; font-size: 22px; color: #2A581B; }
+    .brand img { width: 50px; height: 50px; border-radius: 50%; border: 1px solid #CFDABC; }
+    .brand h1 { margin: 0; font-size: 21px; color: #2A581B; }
     .brand h1 span { color: #E59A1A; }
-    .sub { color: #556250; font-size: 11px; }
-    .disclosure { background: #EEF4E4; border-left: 4px solid #2A581B; padding: 10px 14px; margin-bottom: 16px; }
-    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+    .sub { color: #556250; font-size: 10.5px; }
+    .disclosure { background: #EEF4E4; border-left: 4px solid #2A581B; padding: 10px 14px; margin-bottom: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
     .kpi { border: 1px solid #CFDABC; padding: 10px; background: #FAFBF5; }
-    .kpi .lbl { font-size: 10px; text-transform: uppercase; color: #556250; letter-spacing: 0.04em; }
-    .kpi .val { font-size: 17px; font-weight: 700; color: #2A581B; margin-top: 2px; font-variant-numeric: tabular-nums; }
-    h2 { font-size: 13.5px; color: #2A581B; border-bottom: 1px solid #CFDABC; padding-bottom: 4px; margin: 18px 0 8px; text-transform: uppercase; letter-spacing: 0.03em; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 11px; }
-    th, td { border: 1px solid #CFDABC; padding: 6px 8px; text-align: left; }
+    .kpi .lbl { font-size: 9.5px; text-transform: uppercase; color: #556250; }
+    .kpi .val { font-size: 16px; font-weight: 700; color: #2A581B; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    h2 { font-size: 13px; color: #2A581B; border-bottom: 1px solid #CFDABC; padding-bottom: 4px; margin: 16px 0 8px; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10.5px; }
+    th, td { border: 1px solid #CFDABC; padding: 5px 7px; text-align: left; }
     th { background: #2A581B; color: #ffffff; font-weight: 600; }
+    tr.excluded { background: #FEF6E4; color: #7A4B06; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .bold { font-weight: 700; }
-    .mono { font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+    .mono { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; word-break: break-all; }
     .quote { border: 1px solid #E59A1A; background: #FEF6E4; padding: 10px 12px; margin-top: 10px; }
-    .footer { margin-top: 20px; padding-top: 10px; border-top: 1px solid #CFDABC; font-size: 10px; color: #556250; display: flex; justify-content: space-between; }
-    @media print { .print-btn { display: none; } body { margin: 14px; } }
+    .meta-box { background: #FAFBF5; border: 1px solid #CFDABC; padding: 10px 12px; margin-top: 14px; font-size: 10.5px; }
+    @media print { .print-btn { display: none; } body { margin: 12px; } }
   </style>
 </head>
 <body>
@@ -84,13 +109,13 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
       <img src="${window.location.origin}/greenfarm-logo.jpg" alt="GreenFarm" />
       <div>
         <h1>REC<span>x</span>change</h1>
-        <div class="sub">HỒ SƠ BẰNG CHỨNG ĐIỆN SẠCH TỰ DÙNG (I-REC & SCOPE 2)</div>
+        <div class="sub">HỒ SƠ BẰNG CHỨNG ĐIỆN SẠCH TỰ DÙNG — KHÔNG PHẢI CHỨNG CHỈ I-REC</div>
       </div>
     </div>
     <div style="text-align:right;">
       <div><strong>${dossier.site.ten_nha_may}</strong> · ${formatNum(dossier.site.cong_suat_kwp, 0)} kWp</div>
       <div class="sub">Mã hệ: ${dossier.site.ma_he} | Công tơ EVN: ${dossier.site.so_hieu_cong_to}</div>
-      <div class="sub">Xuất lúc: ${new Date(dossier.generated_at).toLocaleString('vi-VN')}</div>
+      <div class="sub">Thời điểm xuất: ${generatedVn} (UTC+7)</div>
     </div>
   </div>
 
@@ -101,48 +126,55 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
   </div>
 
   <div class="grid">
-    <div class="kpi"><div class="lbl">Điện tự dùng (ngoài Scope 2)</div><div class="val">${formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1)} kWh</div></div>
+    <div class="kpi"><div class="lbl">Tự dùng đủ điều kiện (ngoài Scope 2)</div><div class="val">${formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1)} kWh</div></div>
     <div class="kpi"><div class="lbl">Điện mua lưới (tính Scope 2)</div><div class="val">${formatNum(dossier.scope2.dien_mua_luoi_kwh, 1)} kWh</div></div>
     <div class="kpi"><div class="lbl">Scope 2 · Theo vị trí</div><div class="val">${formatNum(dossier.scope2.location_based_tco2, 3)} tCO₂</div></div>
-    <div class="kpi"><div class="lbl">Scope 2 · Theo thị trường</div><div class="val">${formatNum(dossier.scope2.market_based_tco2, 3)} tCO₂</div></div>
+    <div class="kpi"><div class="lbl">Scope 2 · Theo thị trường${dossier.scope2.irec_la_gia_dinh_tinh_thu ? ' (Giả định)' : ''}</div><div class="val">${formatNum(dossier.scope2.market_based_tco2, 3)} tCO₂</div></div>
   </div>
 
-  <h2>1. Báo cáo Scope 2 (GHG Protocol — Chỉ tính trên điện mua lưới, hệ số ${formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3)} tCO₂/MWh)</h2>
+  <h2>1. Kết quả Cổng kiểm tra 4 điều kiện (Đạt 4/4)</h2>
+  <table>
+    <thead><tr><th style="width:90px;">Kết quả</th><th>Điều kiện kiểm tra</th><th>Chi tiết đối chiếu</th></tr></thead>
+    <tbody>${gatesHtml}</tbody>
+  </table>
+
+  <h2>2. Báo cáo Scope 2 (GHG Protocol — Chỉ tính trên điện mua lưới, hệ số ${formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3)} tCO₂/MWh)</h2>
   <table>
     <thead><tr><th>Hạng mục</th><th class="num">Sản lượng (MWh)</th><th class="num">Phát thải (tCO₂)</th><th>Ghi chú chuẩn GHG Protocol</th></tr></thead>
     <tbody>
       <tr><td>Scope 2 · Theo vị trí (Location-based)</td><td class="num">${formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)}</td><td class="num bold">${formatNum(dossier.scope2.location_based_tco2, 3)}</td><td>Tính trên toàn bộ điện mua từ lưới quốc gia</td></tr>
-      <tr><td>Scope 2 · Theo thị trường (Market-based)</td><td class="num">${formatNum(Math.max(0, dossier.scope2.dien_mua_luoi_mwh - dossier.scope2.irec_da_huy_mwh), 3)}</td><td class="num bold">${formatNum(dossier.scope2.market_based_tco2, 3)}</td><td>Điện mua lưới sau khi trừ ${formatNum(dossier.scope2.irec_da_huy_mwh, 3)} MWh I-REC đã hủy</td></tr>
-      <tr><td><strong>Trình bày riêng:</strong> Điện mặt trời tự phát tự dùng tại chỗ</td><td class="num">${formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3)}</td><td class="num bold">0</td><td>Không nằm trong Scope 2 (tham chiếu phát thải lưới tránh được: ${formatNum(dossier.on_site_renewable.tham_chieu_phat_thai_luoi_tranh_duoc_tco2, 3)} tCO₂)</td></tr>
+      <tr><td>Scope 2 · Theo thị trường (Market-based)</td><td class="num">${formatNum(Math.max(0, dossier.scope2.dien_mua_luoi_mwh - dossier.scope2.irec_da_huy_mwh), 3)}</td><td class="num bold">${formatNum(dossier.scope2.market_based_tco2, 3)}</td><td>${dossier.scope2.irec_da_huy_mwh > 0 ? (dossier.scope2.irec_la_gia_dinh_tinh_thu ? `GIẢ ĐỊNH TÍNH THỬ (chưa có mã chứng chỉ): trừ ${formatNum(dossier.scope2.irec_da_huy_mwh, 3)} MWh` : `Trừ ${formatNum(dossier.scope2.irec_da_huy_mwh, 3)} MWh I-REC (Mã: ${dossier.scope2.irec_ma_chung_chi})`) : 'Chưa áp dụng chứng chỉ I-REC cho phần điện mua lưới'}</td></tr>
+      <tr><td><strong>Trình bày riêng:</strong> Điện mặt trời tự dùng tại chỗ</td><td class="num">${formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3)}</td><td class="num bold">0</td><td>Không nằm trong Scope 2 (tham chiếu phát thải lưới tránh được: ${formatNum(dossier.on_site_renewable.tham_chieu_phat_thai_luoi_tranh_duoc_tco2, 3)} tCO₂)</td></tr>
     </tbody>
   </table>
 
   <div class="quote">
-    <strong>Mẫu tuyên bố phù hợp (Tránh tuyên bố chung chung):</strong><br/>
+    <strong>Mẫu tuyên bố phù hợp:</strong><br/>
     "${dossier.metadata_disclosure.tuyen_bo_de_xuat}"
   </div>
 
-  <h2>2. Danh mục 6 giấy tờ Hồ sơ I-REC chuẩn hóa</h2>
+  <h2>3. Danh mục 6 giấy tờ Hồ sơ I-REC chuẩn hóa</h2>
   <table>
     <thead><tr><th class="num">#</th><th>Giấy tờ theo yêu cầu I-REC</th><th>Chu kỳ</th><th>Thông tin RECxchange điền sẵn</th></tr></thead>
     <tbody>${checklistHtml}</tbody>
   </table>
 
-  <h2>3. Bảng sản lượng đối chiếu theo giờ &amp; Mã băm SHA-256</h2>
+  <h2>4. Bảng sản lượng đối chiếu theo giờ (Ghi rõ trạng thái đưa vào hồ sơ / loại trừ)</h2>
   <table>
     <thead>
       <tr>
-        <th>Khung giờ</th><th class="num">Tổng phát (kWh)</th><th class="num">Bán lưới EVN</th>
+        <th>Ngày</th><th>Khung giờ</th><th class="num">Tổng phát</th><th class="num">Bán lưới EVN</th>
         <th class="num">IoT kiểm tra</th><th class="num">Tự dùng (kWh)</th><th class="num">Mua lưới</th>
-        <th>Trạng thái</th><th>SHA-256 Hash</th>
+        <th>Trạng thái</th><th>Hồ sơ</th><th>SHA-256</th>
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>
   </table>
 
-  <div class="footer">
-    <div>Toàn vẹn chuỗi SHA-256: <strong>ĐẠT CHUẨN</strong> (${dossier.integrity.total_chain_records} bản ghi) · Head Hash: <span class="mono">${dossier.integrity.head_hash ?? 'N/A'}</span></div>
-    <div>RECxchange · GreenFarm (Sáng tạo Xanh 2026)</div>
+  <div class="meta-box">
+    <div><strong>Kết quả kiểm tra chuỗi SHA-256:</strong> ĐẠT TOÀN VẸN (${dossier.integrity.total_chain_records} bản ghi) · <strong>Thời điểm xuất:</strong> ${generatedVn} (UTC+7)</div>
+    <div><strong>Mã băm đầu chuỗi (Head Hash):</strong> <span class="mono">${dossier.integrity.head_hash ?? 'N/A'}</span></div>
+    <div><strong>Đường dẫn kiểm toán chỉ đọc (Read-only):</strong> <span class="mono">${auditUrl}</span></div>
   </div>
 </body>
 </html>`);

@@ -178,7 +178,11 @@ export function HourlyOutputPage({
                 type="button"
                 disabled={busy}
                 onClick={() => runScenario('bulb_on_100w')}
-                className="px-3 py-2 text-[12px] font-semibold bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#B8D496] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className={`px-3 py-2 text-[12px] font-semibold border rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                  demo_mode.enabled && !demo_mode.reverse_export_dpdt && demo_mode.bulb_load_w === 100
+                    ? 'bg-[#2A581B] hover:bg-[#1F4413] text-white border-[#1F4413]'
+                    : 'bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border-[#B8D496]'
+                }`}
               >
                 <Play className="w-3.5 h-3.5" />
                 Bật đèn 100W
@@ -187,9 +191,13 @@ export function HourlyOutputPage({
                 type="button"
                 disabled={busy}
                 onClick={() => runScenario('bulb_on_200w')}
-                className="px-3 py-2 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white border border-[#1F4413] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className={`px-3 py-2 text-[12px] font-semibold border rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                  demo_mode.enabled && !demo_mode.reverse_export_dpdt && demo_mode.bulb_load_w === 200
+                    ? 'bg-[#2A581B] hover:bg-[#1F4413] text-white border-[#1F4413]'
+                    : 'bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border-[#B8D496]'
+                }`}
               >
-                <Zap className="w-3.5 h-3.5 text-[#F2A922]" />
+                <Zap className="w-3.5 h-3.5 text-[#E59A1A]" />
                 Bật đèn 200W (Tăng tự dùng)
               </button>
               <button
@@ -333,6 +341,7 @@ export function HourlyOutputPage({
           <table className="w-full text-[12.5px] border-collapse">
             <thead>
               <tr className="bg-[#2A581B] text-white text-left text-[11px] uppercase tracking-[0.03em]">
+                <th className="py-2.5 px-3 font-semibold">Mã hệ</th>
                 <th className="py-2.5 px-3 font-semibold">Ngày</th>
                 <th className="py-2.5 px-3 font-semibold">Khung giờ (UTC+7)</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Tổng phát (kWh)</th>
@@ -355,6 +364,9 @@ export function HourlyOutputPage({
                     key={`${r.id}-${r.chain_index}`}
                     className={isFlagged ? 'bg-[#FEFBF2]' : 'hover:bg-[#F9FAF4]'}
                   >
+                    <td className="py-2.5 px-3 font-mono text-[11.5px] font-semibold text-[#2A581B] whitespace-nowrap">
+                      {r.ma_he}
+                    </td>
                     <td className="py-2.5 px-3 font-mono text-[11.5px] text-[#556250] whitespace-nowrap">
                       {formatDateVn(r.bat_dau)}
                     </td>

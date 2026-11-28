@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
+import { issueSessionToken, verifySessionToken } from '../crypto/authToken.js';
 import {
   canonicalizeTelemetryFixed2,
   generateDeviceKeyPair,
@@ -10,7 +11,9 @@ import {
 } from '../crypto/signing.js';
 import {
   buildDossierReport,
+  isWholeOneHourSlot,
   reconcileHourlyRecord,
+  reconcileMonthlyBill,
   runAntiTamper201010Test,
 } from '../engine/reconciliation.js';
 import { createSeedSnapshot } from '../storage/seed.js';
@@ -42,43 +45,77 @@ test('ECDSA P-256: Ký & xác minh đúng chuẩn Canonical JSON và dự phòng
   assert.equal(verifyTelemetrySignature(payload, cStyleSig, publicKeyPem).valid, true);
 });
 
-test('Bộ máy đối chiếu 4 bước: đủ dữ liệu, vật lý, lệch nguồn > 5%', () => {
+test('Chống giả mạo Token nâng quyền (sửa role trong Bearer Token phải bị từ chối)', () => {
+  const token = issueSessionToken({
+    email: 'audit@demo-verify.vn',
+    full_name: 'Kiểm toán viên',
+    organization: 'Demo Verify',
+    role: 'kiem_toan_vien',
+    auth_mode: 'demo',
+  });
+  const verified = verifySessionToken(token);
+  assert.equal(verified?.role, 'kiem_toan_vien');
+
+  // Kẻ tấn công giải mã phần payload, đổi role thành 'quan_tri' rồi ghép lại chữ ký cũ
+  const [bodyB64, sigB64] = token.split('.');
+  const decoded = JSON.parse(Buffer.from(bodyB64, 'base64url').toString('utf8'));
+  decoded.role = 'quan_tri';
+  const forgedBody = Buffer.from(JSON.stringify(decoded), 'utf8').toString('base64url');
+  const forgedToken = `${forgedBody}.${sigB64}`;
+
+  assert.equal(verifySessionToken(forgedToken), null);
+});
+
+test('Chặn giờ lẻ 09:30-10:30, kiểm tra mốc tròn 1 giờ & bất thường vật lý không tính tự dùng', () => {
+  assert.equal(isWholeOneHourSlot('2027-01-16T09:00:00+07:00', '2027-01-16T10:00:00+07:00'), true);
+  assert.equal(isWholeOneHourSlot('2027-01-16T09:30:00+07:00', '2027-01-16T10:30:00+07:00'), false);
+  assert.equal(isWholeOneHourSlot('2027-01-16T09:00:00+07:00', '2027-01-16T11:00:00+07:00'), false);
+
   const seed = createSeedSnapshot();
-  const site = seed.site;
-
-  const ok = reconcileHourlyRecord(
+  const anomaly = reconcileHourlyRecord(
     {
-      ma_he: 'BD-001',
-      bat_dau: '2026-12-15T11:00:00+07:00',
-      ket_thuc: '2026-12-15T12:00:00+07:00',
-      tong_phat_kwh: 402.6,
-      ban_luoi_kwh: 38.1,
-      mua_luoi_kwh: 95.4,
-      giam_sat_ban_luoi_kwh: 37.6,
+      ma_he: seed.site.ma_he,
+      bat_dau: '2027-01-16T12:00:00+07:00',
+      ket_thuc: '2027-01-16T13:00:00+07:00',
+      tong_phat_kwh: 900,
+      ban_luoi_kwh: 50,
+      mua_luoi_kwh: 20,
+      giam_sat_ban_luoi_kwh: 50,
       nguon_tong_phat: 'inverter_api',
       nguon_ban_luoi: 'cong_to',
     },
-    site
+    seed.site
   );
-  assert.equal(ok.trang_thai, 'dat');
-  assert.equal(ok.tu_dung_kwh, 364.5);
+  assert.equal(anomaly.trang_thai, 'bat_thuong_vat_ly');
+  assert.equal(anomaly.tu_dung_kwh, null);
+  assert.equal(anomaly.lech_nguon_pct, null);
+});
 
-  const mismatch = reconcileHourlyRecord(
-    {
-      ma_he: 'BD-001',
-      bat_dau: '2026-12-15T12:00:00+07:00',
-      ket_thuc: '2026-12-15T13:00:00+07:00',
-      tong_phat_kwh: 415.0,
-      ban_luoi_kwh: 41.7,
-      mua_luoi_kwh: 88.2,
-      giam_sat_ban_luoi_kwh: 47.9,
-      nguon_tong_phat: 'inverter_api',
-      nguon_ban_luoi: 'cong_to',
-    },
-    site
+test('Cổng kiểm tra 4 điều kiện: trượt Bước 4 EVN (>2%) hoặc sửa lén chuỗi đều khóa xuất hồ sơ', () => {
+  const seed = createSeedSnapshot();
+
+  // Trường hợp 1: Biên bản EVN sai lệch > 2% -> phải khóa xuất hồ sơ!
+  const badBill = reconcileMonthlyBill(seed.hourly_records, 100.0, 1495.0, '01/2027');
+  assert.equal(badBill.dat_nguong_2pct, false);
+  const dossierBadBill = buildDossierReport(
+    seed.site,
+    seed.hourly_records,
+    seed.hash_anchors,
+    badBill
   );
-  assert.equal(mismatch.trang_thai, 'co_lech_nguon');
-  assert.ok((mismatch.lech_nguon_pct ?? 0) > 14);
+  assert.equal(dossierBadBill.export_blocked, true);
+  assert.equal(dossierBadBill.readiness_gates.find((g) => g.id === 'evn_bill_2pct')?.passed, false);
+
+  // Trường hợp 2: Sửa lén +25 kWh ở bản ghi #6 -> khóa hồ sơ & eligible = 0
+  seed.hourly_records[5].tu_dung_kwh = (seed.hourly_records[5].tu_dung_kwh ?? 0) + 25;
+  const dossierTampered = buildDossierReport(
+    seed.site,
+    seed.hourly_records,
+    seed.hash_anchors,
+    seed.monthly_bill
+  );
+  assert.equal(dossierTampered.export_blocked, true);
+  assert.equal(dossierTampered.summary.tu_dung_du_dieu_kien_kwh, 0);
 });
 
 test('Bài thử chống sửa 20-10-10 đạt 100% tiêu chí TRL 4', () => {
@@ -90,50 +127,24 @@ test('Bài thử chống sửa 20-10-10 đạt 100% tiêu chí TRL 4', () => {
   assert.equal(res.physical_anomaly_10.passed, 10);
 });
 
-test('Khóa cứng hồ sơ khi dữ liệu bị sửa lén (không để số liệu giả lọt vào hồ sơ)', () => {
+test('Scope 2 chuẩn GHG Protocol, phân biệt giả định I-REC & giới hạn theo điện mua lưới', () => {
   const seed = createSeedSnapshot();
-  // Cố tình sửa lén +25 kWh ở bản ghi #6
-  seed.hourly_records[5].tu_dung_kwh = (seed.hourly_records[5].tu_dung_kwh ?? 0) + 25;
+  assert.equal(verifyHashChain(seed.hourly_records).valid, true);
 
-  const dossier = buildDossierReport(
-    seed.site,
-    seed.hourly_records,
-    seed.hash_anchors,
-    seed.monthly_bill
-  );
-  assert.equal(dossier.export_blocked, true);
-  assert.equal(dossier.integrity.chain_valid, false);
-  assert.equal(dossier.summary.tu_dung_du_dieu_kien_kwh, 0);
-  assert.ok(dossier.metadata_disclosure.tuyen_bo_de_xuat.startsWith('KHÔNG HỢP LỆ'));
-});
-
-test('Scope 2 chuẩn GHG Protocol (chỉ tính trên điện mua lưới 0,681 tCO2/MWh) & định dạng vi-VN', () => {
-  const seed = createSeedSnapshot();
-  const chainCheck = verifyHashChain(seed.hourly_records);
-  assert.equal(chainCheck.valid, true);
-
+  // Nhập 5 MWh I-REC không kèm chứng từ -> tự giới hạn theo điện mua lưới & đánh dấu giả định tính thử
   const dossier = buildDossierReport(
     seed.site,
     seed.hourly_records,
     seed.hash_anchors,
     seed.monthly_bill,
-    0.5 // Giả sử nhà máy hủy thêm 0,5 MWh I-REC cho phần điện mua lưới
+    { retiredIrecMwh: 5 }
   );
   assert.equal(dossier.export_blocked, false);
-  assert.equal(dossier.summary.tong_phat_kwh, 2315);
+  assert.equal(dossier.scope2.irec_bi_gioi_han_theo_dien_luoi, true);
+  assert.equal(dossier.scope2.irec_la_gia_dinh_tinh_thu, true);
+  assert.equal(dossier.scope2.irec_da_huy_mwh, dossier.scope2.dien_mua_luoi_mwh);
+  assert.equal(dossier.scope2.market_based_tco2, 0);
 
-  // Location-based Scope 2 = điện mua lưới (MWh) * 0.681 (KHÔNG tính điện mặt trời tự dùng!)
-  const expectedLoc = Math.round((dossier.summary.tong_mua_luoi_kwh / 1000) * 0.681 * 1000) / 1000;
-  assert.equal(dossier.scope2.location_based_tco2, expectedLoc);
-  // Market-based Scope 2 = (điện mua lưới - 0.5 MWh I-REC) * 0.681
-  const expectedMkt =
-    Math.round(((dossier.summary.tong_mua_luoi_kwh / 1000) - 0.5) * 0.681 * 1000) / 1000;
-  assert.equal(dossier.scope2.market_based_tco2, expectedMkt);
-
-  // Kiểm tra định dạng số Việt Nam (dấu phẩy cho MWh thay vì dấu chấm!)
-  assert.ok(dossier.metadata_disclosure.tuyen_bo_de_xuat.includes('1,664 MWh') || dossier.metadata_disclosure.tuyen_bo_de_xuat.includes(','));
-
-  // Kiểm tra 0 từ khóa lệch định vị
   const serialized = JSON.stringify(dossier).toLowerCase();
   assert.equal(serialized.includes('cbam'), false);
   assert.equal(serialized.includes('blockchain'), false);

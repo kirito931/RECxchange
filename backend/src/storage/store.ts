@@ -227,47 +227,61 @@ class RecxStore {
       }
 
       if (!rawRes.error && Array.isArray(rawRes.data)) {
-        this.state.raw_telemetry_logs = rawRes.data.map((l) => ({
-          id: Number(l.id),
-          site_id: l.site_id,
-          dev_id: l.dev_id,
-          seq: Number(l.seq),
-          ts: l.device_ts,
-          server_received_at: l.server_received_at,
-          imp_kwh: Number(l.imp_kwh),
-          exp_kwh: Number(l.exp_kwh),
-          power_w: Number(l.power_w),
-          backfill: Boolean(l.backfill),
-          signature_b64: l.signature_b64,
-          verification_status: l.verification_status,
-          reject_reason: l.reject_reason,
-          physical_check_status:
-            l.physical_check_status === 'flagged' || Number(l.power_w) < 0 ? 'flagged' : 'ok',
-          physical_check_note:
-            l.physical_check_note ||
-            (l.verification_status === 'rejected'
-              ? 'Bỏ qua do chữ ký không hợp lệ'
-              : Number(l.power_w) < 0
-                ? 'Cờ vật lý: phát ngược lưới bất thường'
-                : 'Thông số nằm trong ngưỡng vật lý'),
-          clock_drift_sec: Number(l.clock_drift_sec),
-          canonical_payload: l.canonical_payload,
-          transport: 'http_post',
-        }));
+        this.state.raw_telemetry_logs = rawRes.data
+          .map((l) => {
+            const isRej = l.verification_status === 'rejected';
+            const physStatus: 'ok' | 'flagged' | 'skipped' = isRej
+              ? 'skipped'
+              : l.physical_check_status === 'flagged' || Number(l.power_w) < 0
+                ? 'flagged'
+                : 'ok';
+            return {
+              id: Number(l.id),
+              site_id: l.site_id,
+              dev_id: l.dev_id,
+              seq: Number(l.seq),
+              ts: l.device_ts,
+              server_received_at: l.server_received_at,
+              imp_kwh: Number(l.imp_kwh),
+              exp_kwh: Number(l.exp_kwh),
+              power_w: Number(l.power_w),
+              backfill: Boolean(l.backfill),
+              signature_b64: l.signature_b64,
+              verification_status: l.verification_status,
+              reject_reason: l.reject_reason,
+              physical_check_status: physStatus,
+              physical_check_note:
+                l.physical_check_note ||
+                (isRej
+                  ? 'Bỏ qua — chữ ký không hợp lệ'
+                  : physStatus === 'flagged'
+                    ? 'Cờ vật lý: phát ngược lưới bất thường'
+                    : 'Thông số nằm trong ngưỡng vật lý'),
+              clock_drift_sec: Number(l.clock_drift_sec),
+              canonical_payload: l.canonical_payload,
+              transport: 'http_post' as const,
+            };
+          })
+          .sort(
+            (a, b) =>
+              Date.parse(b.server_received_at) - Date.parse(a.server_received_at) || b.id - a.id
+          );
       }
 
       if (!anchorRes.error && Array.isArray(anchorRes.data)) {
-        this.state.hash_anchors = anchorRes.data.map((a) => ({
-          id: Number(a.id),
-          ma_he: a.ma_he,
-          anchor_type: a.anchor_type,
-          period_label: a.period_label,
-          chain_index_from: Number(a.chain_index_from),
-          chain_index_to: Number(a.chain_index_to),
-          head_hash: a.head_hash,
-          recipients: Array.isArray(a.recipients) ? a.recipients : [],
-          sent_at: a.sent_at,
-        }));
+        this.state.hash_anchors = anchorRes.data
+          .map((a) => ({
+            id: Number(a.id),
+            ma_he: a.ma_he,
+            anchor_type: a.anchor_type,
+            period_label: a.period_label,
+            chain_index_from: Number(a.chain_index_from),
+            chain_index_to: Number(a.chain_index_to),
+            head_hash: a.head_hash,
+            recipients: Array.isArray(a.recipients) ? a.recipients : [],
+            sent_at: a.sent_at,
+          }))
+          .sort((a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at) || b.id - a.id);
       }
 
       if (!linkRes.error && Array.isArray(linkRes.data)) {
@@ -458,6 +472,25 @@ class RecxStore {
     );
   }
 
+  public getNextSimSeq(devId: string): number {
+    const dev = this.getDevice(devId);
+    const maxFromLogs = this.state.raw_telemetry_logs
+      .filter((r) => r.dev_id === devId)
+      .reduce((m, r) => Math.max(m, r.seq), 0);
+    return Math.max(dev?.last_seq ?? 0, maxFromLogs) + 1;
+  }
+
+  public hasOverlappingHourlySlot(maHe: string, batDau: string, ketThuc: string): HourlyRecord | undefined {
+    const s = Date.parse(batDau);
+    const e = Date.parse(ketThuc);
+    return this.state.hourly_records.find((r) => {
+      if (r.ma_he !== maHe || r.record_type !== 'goc') return false;
+      const rs = Date.parse(r.bat_dau);
+      const re = Date.parse(r.ket_thuc);
+      return Number.isFinite(s) && Number.isFinite(e) && Number.isFinite(rs) && Number.isFinite(re) && s < re && e > rs;
+    });
+  }
+
   public hasHourlySlot(maHe: string, batDau: string): boolean {
     const targetMs = Date.parse(batDau);
     return this.state.hourly_records.some((r) => {
@@ -554,6 +587,13 @@ class RecxStore {
       created_at: new Date().toISOString(),
     };
     this.state.hourly_records.push(record);
+    // Tự động tính lại Bước 4 (biên bản chốt EVN) ngay sau khi thêm bản ghi mới!
+    this.state.monthly_bill = reconcileMonthlyBill(
+      this.state.hourly_records,
+      this.state.monthly_bill.evn_ban_luoi_kwh,
+      this.state.monthly_bill.evn_mua_luoi_kwh,
+      this.state.monthly_bill.ky_chot
+    );
     this.persistLocal();
 
     if (this.supabase) {
@@ -585,6 +625,19 @@ class RecxStore {
         .select('id')
         .maybeSingle();
       if (data?.id) record.id = Number(data.id);
+
+      await this.supabase.from('monthly_bills').upsert({
+        ma_he: this.state.site.ma_he,
+        ky_chot: this.state.monthly_bill.ky_chot,
+        evn_ban_luoi_kwh: this.state.monthly_bill.evn_ban_luoi_kwh,
+        evn_mua_luoi_kwh: this.state.monthly_bill.evn_mua_luoi_kwh,
+        he_thong_ban_luoi_kwh: this.state.monthly_bill.he_thong_ban_luoi_kwh,
+        he_thong_mua_luoi_kwh: this.state.monthly_bill.he_thong_mua_luoi_kwh,
+        sai_lech_pct: this.state.monthly_bill.sai_lech_pct,
+        dat_nguong_2pct: this.state.monthly_bill.dat_nguong_2pct,
+        ghi_chu: this.state.monthly_bill.ghi_chu,
+        updated_at: this.state.monthly_bill.ngay_cap_nhat,
+      });
     }
 
     this.emit('hourly_record', record);
@@ -599,6 +652,11 @@ class RecxStore {
     const target = this.state.hourly_records.find((r) => r.id === refRecordId);
     if (!target) {
       throw new Error(`Không tìm thấy bản ghi gốc id=${refRecordId}`);
+    }
+    if (target.trang_thai !== 'co_lech_nguon') {
+      throw new Error(
+        'Chỉ khung giờ lệch nguồn giữa IoT và công tơ mới được giải trình. Khung giờ bất thường vật lý hoặc thiếu dữ liệu không được giải trình để đưa vào hồ sơ.'
+      );
     }
     const core: HourlyRecordCore = {
       ma_he: target.ma_he,

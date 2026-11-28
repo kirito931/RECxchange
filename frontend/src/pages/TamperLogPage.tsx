@@ -12,7 +12,13 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../lib/api';
-import { ROLE_META, formatDateVn, formatHourRange, formatNum, formatTimeShort } from '../lib/format';
+import {
+  ROLE_META,
+  formatDateTimeVn,
+  formatDateVn,
+  formatHourRange,
+  formatNum,
+} from '../lib/format';
 import type { AntiTamper201010Result, DashboardPayload, UserRole } from '../types/recx';
 
 interface TamperLogPageProps {
@@ -209,7 +215,7 @@ export function TamperLogPage({
               </button>
             )}
 
-            {isAdmin && (
+            {isAdmin && dashboard.demo_reset_enabled && (
               <button
                 type="button"
                 onClick={handleFullDemoReset}
@@ -217,7 +223,7 @@ export function TamperLogPage({
                 className="px-3 py-2 text-[12px] font-medium bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#556250] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Database className="w-3.5 h-3.5" />
-                Reset dữ liệu mẫu (13 bản ghi)
+                Reset dữ liệu mẫu (chỉ môi trường demo)
               </button>
             )}
           </div>
@@ -430,8 +436,9 @@ export function TamperLogPage({
                   <div className="font-mono text-[10.5px] text-[#556250] mt-1 break-all">
                     {a.head_hash.slice(0, 30)}…
                   </div>
-                  <div className="text-[10.5px] text-[#556250] mt-1">
-                    Gửi tới: {a.recipients.join(', ')}
+                  <div className="text-[10.5px] text-[#556250] mt-1 flex items-center justify-between gap-2">
+                    <span className="truncate">Gửi tới: {a.recipients.join(', ')}</span>
+                    <span className="font-mono shrink-0">{formatDateTimeVn(a.sent_at)}</span>
                   </div>
                 </div>
               ))}
@@ -464,7 +471,8 @@ export function TamperLogPage({
             <tbody className="divide-y divide-[#E5ECD9]">
               {raw_telemetry_logs.map((log) => {
                 const isRejected = log.verification_status === 'rejected';
-                const isPhysFlagged = !isRejected && log.physical_check_status === 'flagged';
+                const isSkipped = isRejected || log.physical_check_status === 'skipped';
+                const isPhysFlagged = !isSkipped && log.physical_check_status === 'flagged';
                 return (
                   <tr
                     key={log.id}
@@ -473,7 +481,7 @@ export function TamperLogPage({
                     }
                   >
                     <td className="py-2 px-3 font-mono text-[11px] whitespace-nowrap">
-                      {formatTimeShort(log.server_received_at)}
+                      {formatDateTimeVn(log.server_received_at)}
                     </td>
                     <td className="py-2 px-3 font-mono text-[11px] whitespace-nowrap">
                       {log.dev_id} · <span className="uppercase">{log.transport}</span>
@@ -492,8 +500,10 @@ export function TamperLogPage({
                       )}
                     </td>
                     <td className="py-2 px-3">
-                      {isRejected ? (
-                        <span className="text-[#7D8C75] text-[11.5px]">— Bỏ qua (gói bị chặn)</span>
+                      {isSkipped ? (
+                        <span className="text-[#7D8C75] text-[11.5px]">
+                          — Bỏ qua (gói bị từ chối chữ ký)
+                        </span>
                       ) : isPhysFlagged ? (
                         <span className="inline-block px-2 py-0.5 text-[11px] font-semibold bg-[#FDF0EF] text-[#A8271E] border border-[#E4A19C] rounded-[3px]">
                           ⚑ {log.physical_check_note || 'Bất thường vật lý'}

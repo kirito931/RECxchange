@@ -164,9 +164,9 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   }, [fetchDashboard]);
 
   async function handleQuickExport() {
-    if (dashboard && !dashboard.chain_integrity.valid) {
+    if (dashboard && dashboard.export_blocked) {
       notify(
-        'Đang khóa xuất hồ sơ: phát hiện can thiệp dữ liệu trong chuỗi mã băm SHA-256!',
+        dashboard.block_reason || 'Đang khóa xuất hồ sơ do chưa đạt đủ 4 điều kiện cổng kiểm tra.',
         'err'
       );
       return;
@@ -182,7 +182,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   }
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden flex bg-[#F9FAF4] text-[#1D251A]">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full overflow-x-clip flex bg-[#F9FAF4] text-[#1D251A]">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -194,7 +194,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-y-auto">
         {dashboard && (
           <HeaderBar
             dashboard={dashboard}

@@ -48,7 +48,13 @@ export const api = {
 
   getDashboard: () => request<DashboardPayload>('/dashboard'),
 
-  getDossier: (logExport = false, format = 'json', retiredIrecMwh = 0) => {
+  getDossier: (
+    logExport = false,
+    format = 'json',
+    retiredIrecMwh = 0,
+    irecCertCode = '',
+    irecProof = ''
+  ) => {
     const params = new URLSearchParams();
     if (logExport) {
       params.set('log_export', 'true');
@@ -56,6 +62,8 @@ export const api = {
     }
     if (retiredIrecMwh > 0) {
       params.set('retired_irec_mwh', String(retiredIrecMwh));
+      if (irecCertCode.trim()) params.set('irec_cert_code', irecCertCode.trim());
+      if (irecProof.trim()) params.set('irec_proof', irecProof.trim());
     }
     const qs = params.toString();
     return request<DossierReport>(`/dossier${qs ? `?${qs}` : ''}`);
@@ -85,13 +93,15 @@ export const api = {
     }),
 
   importCsv: (csv: string, muc_du_lieu: 'gio' | 'thang') =>
-    request<{ imported: number; skipped_duplicates: number; message: string }>(
-      '/reconciliation/import-csv',
-      {
-        method: 'POST',
-        body: JSON.stringify({ csv, muc_du_lieu }),
-      }
-    ),
+    request<{
+      imported: number;
+      skipped_duplicates: number;
+      monthly_bill?: MonthlyBillSummary;
+      message: string;
+    }>('/reconciliation/import-csv', {
+      method: 'POST',
+      body: JSON.stringify({ csv, muc_du_lieu }),
+    }),
 
   explainFlaggedRecord: (
     ref_record_id: number,

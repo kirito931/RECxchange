@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowRight,
+  Calendar,
   CheckCircle2,
   Cpu,
   FileCheck2,
@@ -8,6 +9,7 @@ import {
   Lock,
   ShieldX,
 } from 'lucide-react';
+import { useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -19,7 +21,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ROLE_META, formatDateVn, formatHourLabel, formatNum, formatTimeShort } from '../lib/format';
+import {
+  ROLE_META,
+  formatDateTimeVn,
+  formatDateVn,
+  formatHourLabel,
+  formatNum,
+} from '../lib/format';
 import type { DashboardPayload, NavTab, UserRole } from '../types/recx';
 
 interface OverviewPageProps {
@@ -29,63 +37,121 @@ interface OverviewPageProps {
 }
 
 export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps) {
-  const { kpis, effective_hourly, raw_telemetry_logs, hash_anchors, devices, site, chain_integrity } =
-    dashboard;
+  const {
+    kpis,
+    effective_hourly,
+    raw_telemetry_logs,
+    hash_anchors,
+    devices,
+    site,
+    chain_integrity,
+    export_blocked,
+    block_reason,
+    readiness_gates,
+  } = dashboard;
   const canEdit = ROLE_META[role].canEdit;
 
-  const chartData = effective_hourly.map((r) => ({
-    label: `${formatHourLabel(r.bat_dau)}`,
-    date: formatDateVn(r.bat_dau),
-    tong_phat_kwh: r.tong_phat_kwh ?? 0,
-    tu_dung_kwh: r.tu_dung_kwh ?? 0,
-    ban_luoi_kwh: r.ban_luoi_kwh ?? 0,
-    giam_sat_kwh: r.giam_sat_ban_luoi_kwh ?? 0,
-    flagged: r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh',
-    trang_thai: r.trang_thai,
-    lech_pct: r.lech_nguon_pct,
-  }));
+  const uniqueDates = Array.from(new Set(effective_hourly.map((r) => formatDateVn(r.bat_dau))));
+  const [selectedDate, setSelectedDate] = useState<string>('');
+  const activeDate =
+    selectedDate && (selectedDate === 'all' || uniqueDates.includes(selectedDate))
+      ? selectedDate
+      : uniqueDates[0] || 'all';
 
-  const flaggedHours = effective_hourly.filter(
+  const activeRows =
+    activeDate === 'all'
+      ? effective_hourly
+      : effective_hourly.filter((r) => formatDateVn(r.bat_dau) === activeDate);
+
+  const showDateInAxis = activeDate === 'all' && uniqueDates.length > 1;
+
+  const activeGenKwh = Number(
+    activeRows.reduce((sum, r) => sum + (r.tong_phat_kwh ?? 0), 0).toFixed(1)
+  );
+  const activeSelfUseKwh = chain_integrity.valid
+    ? Number(
+        activeRows
+          .filter((r) => r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh')
+          .reduce((sum, r) => sum + (r.tu_dung_kwh ?? 0), 0)
+          .toFixed(1)
+      )
+    : 0;
+  const activeMatched3 = activeRows.filter(
+    (r) =>
+      (r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh') &&
+      r.giam_sat_ban_luoi_kwh !== null
+  ).length;
+  const activeFlagged = activeRows.filter(
     (r) => r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh'
   );
-  const flaggedLabelList = flaggedHours
+
+  const chartData = activeRows.map((r) => {
+    const dStr = formatDateVn(r.bat_dau);
+    const hStr = formatHourLabel(r.bat_dau);
+    return {
+      label: showDateInAxis ? `${dStr.slice(0, 5)} ${hStr}` : hStr,
+      hourLabel: hStr,
+      date: dStr,
+      tong_phat_kwh: r.tong_phat_kwh ?? 0,
+      tu_dung_kwh: r.tu_dung_kwh ?? 0,
+      ban_luoi_kwh: r.ban_luoi_kwh ?? 0,
+      giam_sat_kwh: r.giam_sat_ban_luoi_kwh ?? 0,
+      flagged: r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh',
+      trang_thai: r.trang_thai,
+      lech_pct: r.lech_nguon_pct,
+    };
+  });
+
+  const allFlaggedHours = effective_hourly.filter(
+    (r) => r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh'
+  );
+  const flaggedLabelList = allFlaggedHours
     .map((r) => `${formatHourLabel(r.bat_dau)} (${formatDateVn(r.bat_dau).slice(0, 5)})`)
     .join(', ');
   const latestRejected = raw_telemetry_logs.find((l) => l.verification_status === 'rejected');
   const mainDevice = devices[0];
   const latestAnchor = hash_anchors[0];
+  const passedGates = readiness_gates.filter((g) => g.passed).length;
+  const totalGates = readiness_gates.length || 4;
 
   return (
     <div className="space-y-5">
-      {!chain_integrity.valid && (
+      {export_blocked && (
         <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-[13px] text-[#A8271E]">
-            <strong>CẢNH BÁO TOÀN VẸN DỮ LIỆU:</strong> Phát hiện can thiệp tại bản ghi{' '}
-            <strong>#{chain_integrity.broken_indices.join(', #')}</strong>. Hệ thống đã tự động khóa
-            tính năng tổng hợp và xuất hồ sơ điện sạch.
+            <strong>HỒ SƠ ĐANG BỊ KHÓA ({passedGates}/{totalGates} điều kiện đạt):</strong>{' '}
+            {block_reason ||
+              'Hệ thống phát hiện lỗi kiểm tra toàn vẹn hoặc đối chiếu EVN và đã tự động khóa xuất hồ sơ.'}
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('tamper')}
-            className="px-3 py-1.5 text-[12px] font-semibold bg-[#C8372D] text-white rounded-[4px] cursor-pointer"
-          >
-            Mở Nhật ký chống sửa
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate(chain_integrity.valid ? 'dossier' : 'tamper')}
+              className="px-3 py-1.5 text-[12px] font-semibold bg-[#C8372D] text-white rounded-[4px] cursor-pointer"
+            >
+              {chain_integrity.valid ? 'Xem 4 điều kiện khóa hồ sơ' : 'Mở Nhật ký chống sửa'}
+            </button>
+          </div>
         </div>
       )}
 
       {/* 4 thẻ KPI */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#2A581B] rounded-[4px] p-4">
-          <div className="text-[12px] font-medium text-[#556250]">Tổng sản lượng phát</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[12px] font-medium text-[#556250]">Tổng sản lượng phát</div>
+            <span className="text-[10.5px] font-mono px-1.5 py-0.5 bg-[#EEF4E4] text-[#2A581B] rounded-[2px]">
+              {activeDate === 'all' ? `${uniqueDates.length} ngày` : activeDate}
+            </span>
+          </div>
           <div className="mt-1.5 text-[26px] sm:text-[28px] font-bold tracking-tight text-[#1D251A] tabular-nums leading-none">
-            {formatNum(kpis.san_luong_trong_ngay_kwh, 0)}{' '}
+            {formatNum(activeGenKwh, 1)}{' '}
             <span className="text-[15px] font-semibold text-[#556250]">kWh</span>
           </div>
           <div className="mt-2 text-[11.5px] font-medium tabular-nums">
             {chain_integrity.valid ? (
               <span className="text-[#2A581B]">
-                Tự dùng đủ điều kiện: {formatNum(kpis.tu_dung_hop_le_kwh, 1)} kWh
+                Tự dùng đủ điều kiện: {formatNum(activeSelfUseKwh, 1)} kWh
               </span>
             ) : (
               <span className="text-[#A8271E]">Đang khóa hồ sơ (chuỗi bị lỗi)</span>
@@ -96,10 +162,8 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
         <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#68A82E] rounded-[4px] p-4">
           <div className="text-[12px] font-medium text-[#556250]">Giờ khớp đủ 3 nguồn</div>
           <div className="mt-1.5 text-[26px] sm:text-[28px] font-bold tracking-tight text-[#2A581B] tabular-nums leading-none">
-            {kpis.gio_khop_du_3_nguon}{' '}
-            <span className="text-[17px] text-[#7D8C75] font-semibold">
-              / {kpis.tong_gio_co_nang}
-            </span>
+            {activeMatched3}{' '}
+            <span className="text-[17px] text-[#7D8C75] font-semibold">/ {activeRows.length}</span>
           </div>
           <div className="mt-2 text-[11.5px] text-[#556250]">
             Inverter · Công tơ EVN · Bộ giám sát IoT
@@ -113,10 +177,14 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
         >
           <div className="text-[12px] font-medium text-[#556250]">Giờ bị gắn cờ</div>
           <div className="mt-1.5 text-[26px] sm:text-[28px] font-bold tracking-tight text-[#C8820E] tabular-nums leading-none">
-            {kpis.gio_bi_gan_co}
+            {activeFlagged.length}
           </div>
           <div className="mt-2 text-[11.5px] text-[#9E6005] flex items-center justify-between">
-            <span>Không tự động vào hồ sơ</span>
+            <span>
+              {activeDate === 'all'
+                ? 'Không tự động vào hồ sơ'
+                : `Toàn kỳ: ${kpis.gio_bi_gan_co} giờ bị gắn cờ`}
+            </span>
             <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </button>
@@ -150,14 +218,35 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 {formatNum(site.nguong_lech_pct, 1)}%
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('hourly')}
-              className="text-[12px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              Xem bảng chi tiết theo giờ
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {uniqueDates.length > 0 && (
+                <label className="inline-flex items-center gap-1.5 text-[12px] text-[#556250]">
+                  <Calendar className="w-3.5 h-3.5 text-[#2A581B]" />
+                  <select
+                    value={activeDate}
+                    onChange={(e) => setSelectedDate(e.target.value)}
+                    className="px-2 py-1 bg-[#FAFBF5] border border-[#CFDABC] rounded-[4px] text-[12px] font-medium text-[#1D251A]"
+                  >
+                    {uniqueDates.map((d) => (
+                      <option key={d} value={d}>
+                        Ngày {d}
+                      </option>
+                    ))}
+                    {uniqueDates.length > 1 && (
+                      <option value="all">Tất cả ({uniqueDates.length} ngày)</option>
+                    )}
+                  </select>
+                </label>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('hourly')}
+                className="text-[12px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                Xem bảng chi tiết
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="h-[300px] sm:h-[340px] w-full">
@@ -166,7 +255,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E6EDD9" />
                 <XAxis
                   dataKey="label"
-                  tick={{ fill: '#556250', fontSize: 11.5, fontFamily: 'Lexend' }}
+                  tick={{ fill: '#556250', fontSize: showDateInAxis ? 10.5 : 11.5, fontFamily: 'Lexend' }}
                   axisLine={{ stroke: '#CFDABC' }}
                   tickLine={false}
                 />
@@ -185,7 +274,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                     return (
                       <div className="bg-[#1D251A] text-white px-3 py-2.5 rounded-[4px] border border-[#3B6E22] text-[12px] space-y-1">
                         <div className="font-bold text-[#F2A922] border-b border-white/15 pb-1">
-                          {d.date} · Khung giờ {d.label}
+                          {d.date} · Khung giờ {d.hourLabel}
                         </div>
                         <div className="flex justify-between gap-4 tabular-nums">
                           <span className="text-[#C8D9BA]">Tổng phát (Inverter):</span>
@@ -194,7 +283,9 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                         <div className="flex justify-between gap-4 tabular-nums">
                           <span className="text-[#C8D9BA]">Tự dùng tại chỗ:</span>
                           <span className="font-semibold text-[#9CE25B]">
-                            {formatNum(d.tu_dung_kwh, 1)} kWh
+                            {d.trang_thai === 'bat_thuong_vat_ly'
+                              ? 'Loại trừ (vật lý)'
+                              : `${formatNum(d.tu_dung_kwh, 1)} kWh`}
                           </span>
                         </div>
                         <div className="flex justify-between gap-4 tabular-nums">
@@ -205,7 +296,12 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                         </div>
                         {d.flagged && (
                           <div className="pt-1 text-[#F6BE58] font-semibold">
-                            ⚑ Bị gắn cờ: lệch nguồn {formatNum(d.lech_pct, 1)}%
+                            ⚑{' '}
+                            {d.trang_thai === 'bat_thuong_vat_ly'
+                              ? 'Bất thường vật lý — loại khỏi hồ sơ'
+                              : d.trang_thai === 'thieu_du_lieu'
+                                ? 'Thiếu dữ liệu nguồn'
+                                : `Bị gắn cờ: lệch nguồn ${formatNum(d.lech_pct, 1)}%`}
                           </div>
                         )}
                       </div>
@@ -214,7 +310,16 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 />
                 <Bar dataKey="tong_phat_kwh" radius={[2, 2, 0, 0]} maxBarSize={38}>
                   {chartData.map((entry, idx) => (
-                    <Cell key={`bar-${idx}`} fill={entry.flagged ? '#E59A1A' : '#68A82E'} />
+                    <Cell
+                      key={`bar-${idx}`}
+                      fill={
+                        entry.trang_thai === 'bat_thuong_vat_ly'
+                          ? '#C8372D'
+                          : entry.flagged
+                            ? '#E59A1A'
+                            : '#68A82E'
+                      }
+                    />
                   ))}
                   <LabelList
                     dataKey="flagged"
@@ -247,11 +352,15 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
             <div className="flex flex-wrap items-center gap-4">
               <span className="inline-flex items-center gap-2">
                 <span className="w-3 h-3 bg-[#68A82E] rounded-[2px] inline-block" />
-                Khớp đủ nguồn kiểm tra
+                Khớp đủ nguồn
               </span>
               <span className="inline-flex items-center gap-2">
                 <span className="w-3 h-3 bg-[#E59A1A] rounded-[2px] inline-block" />
-                Bị gắn cờ: lệch giữa các nguồn
+                Lệch nguồn (cần giải trình)
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="w-3 h-3 bg-[#C8372D] rounded-[2px] inline-block" />
+                Bất thường vật lý
               </span>
             </div>
             <span className="font-mono text-[11px] text-[#2A581B]">
@@ -274,7 +383,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
               </div>
               <p className="mt-1 text-[12px] text-[#59231F] leading-relaxed">
                 <span className="font-mono font-semibold">
-                  {latestRejected ? formatTimeShort(latestRejected.server_received_at).slice(0, 5) : '—'}
+                  {latestRejected ? formatDateTimeVn(latestRejected.server_received_at) : '—'}
                 </span>{' '}
                 ·{' '}
                 {latestRejected?.reject_reason ||
@@ -293,22 +402,22 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
             <div className="bg-[#FEF6E4] border border-[#ECCD8A] border-l-[4px] border-l-[#E59A1A] rounded-[4px] p-3.5">
               <div className="flex items-center gap-2 text-[13px] font-bold text-[#945804]">
                 <Flag className="w-4 h-4 shrink-0" />
-                {flaggedHours.length > 0
-                  ? `${flaggedHours.length} khung giờ bị gắn cờ`
+                {allFlaggedHours.length > 0
+                  ? `${allFlaggedHours.length} khung giờ bị gắn cờ`
                   : 'Tất cả các giờ đã khớp nguồn'}
               </div>
               <p className="mt-1 text-[12px] text-[#5C3B09] leading-relaxed">
-                {flaggedHours.length > 0
-                  ? `Khung giờ ${flaggedLabelList}: số liệu vượt ngưỡng đối chiếu theo giờ, không tự động đưa vào hồ sơ khi chưa giải trình.`
+                {allFlaggedHours.length > 0
+                  ? `Khung giờ ${flaggedLabelList}: không tự động đưa vào hồ sơ khi chưa đạt đối chiếu.`
                   : 'Không còn khung giờ nào chờ giải trình.'}
               </p>
-              {flaggedHours.length > 0 && (
+              {allFlaggedHours.length > 0 && (
                 <button
                   type="button"
                   onClick={() => onNavigate('reconciliation')}
                   className="mt-2 text-[11.5px] font-semibold text-[#945804] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  {canEdit ? 'Giải trình ngay' : 'Xem chi tiết đối chiếu'}
+                  {canEdit ? 'Mở Đối chiếu & Giải trình' : 'Xem chi tiết đối chiếu'}
                   <ArrowRight className="w-3 h-3" />
                 </button>
               )}
@@ -316,38 +425,38 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
 
             <div
               className={`border border-l-[4px] rounded-[4px] p-3.5 ${
-                chain_integrity.valid
+                !export_blocked
                   ? 'bg-[#EEF4E4] border-[#C3D8A4] border-l-[#2A581B]'
                   : 'bg-[#FDF0EF] border-[#E7B5B1] border-l-[#C8372D]'
               }`}
             >
               <div
                 className={`flex items-center gap-2 text-[13px] font-bold ${
-                  chain_integrity.valid ? 'text-[#2A581B]' : 'text-[#A8271E]'
+                  !export_blocked ? 'text-[#2A581B]' : 'text-[#A8271E]'
                 }`}
               >
-                {chain_integrity.valid ? (
+                {!export_blocked ? (
                   <>
                     <FileCheck2 className="w-4 h-4 shrink-0" />
-                    Hồ sơ sẵn sàng xuất
+                    Hồ sơ sẵn sàng xuất ({passedGates}/{totalGates} điều kiện đạt)
                   </>
                 ) : (
                   <>
                     <Lock className="w-4 h-4 shrink-0" />
-                    Hồ sơ đang bị khóa
+                    Hồ sơ đang bị khóa ({passedGates}/{totalGates} điều kiện đạt)
                   </>
                 )}
               </div>
               <p className="mt-1 text-[12px] text-[#32452A] leading-relaxed">
-                {chain_integrity.valid
-                  ? 'Ghi rõ mức dữ liệu (đo trực tiếp theo giờ) và mức xác minh (chưa có bên thứ ba). Chỉ đưa phần tự dùng đã qua kiểm tra SHA-256.'
-                  : 'Chuỗi mã băm SHA-256 phát hiện can thiệp dữ liệu. Không cho phép xuất hồ sơ cho đến khi toàn vẹn được đảm bảo.'}
+                {!export_blocked
+                  ? 'Đạt cả 4 điều kiện: chuỗi SHA-256 toàn vẹn, biên bản EVN < 2%, mốc tròn giờ không trùng lặp và không có bất thường vật lý.'
+                  : block_reason}
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('dossier')}
                 className={`mt-2 text-[11.5px] font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer ${
-                  chain_integrity.valid ? 'text-[#2A581B]' : 'text-[#A8271E]'
+                  !export_blocked ? 'text-[#2A581B]' : 'text-[#A8271E]'
                 }`}
               >
                 Xem hồ sơ I-REC &amp; Scope 2
@@ -364,7 +473,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
               </span>
               <span className="font-mono text-[#2A581B]">seq #{mainDevice?.last_seq ?? 0}</span>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5">
                 {chain_integrity.valid ? (
                   <CheckCircle2 className="w-3.5 h-3.5 text-[#68A82E]" />
@@ -373,8 +482,8 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 )}
                 Xác nhận mã băm gần nhất
               </span>
-              <span className="font-mono text-[11px]">
-                {latestAnchor ? formatTimeShort(latestAnchor.sent_at) : '—'}
+              <span className="font-mono text-[11px] whitespace-nowrap">
+                {latestAnchor ? formatDateTimeVn(latestAnchor.sent_at) : '—'}
               </span>
             </div>
           </div>

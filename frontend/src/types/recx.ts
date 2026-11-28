@@ -17,6 +17,13 @@ export interface AuthSession {
   logged_in_at: string;
 }
 
+export interface ReadinessGate {
+  id: 'hash_chain' | 'evn_bill_2pct' | 'no_overlap_whole_hour' | 'no_physical_anomaly';
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
 export interface Site {
   ma_he: string;
   ten_nha_may: string;
@@ -84,7 +91,7 @@ export interface RawTelemetryLog {
   signature_b64: string;
   verification_status: 'accepted' | 'rejected';
   reject_reason: string | null;
-  physical_check_status: 'ok' | 'flagged';
+  physical_check_status: 'ok' | 'flagged' | 'skipped';
   physical_check_note: string | null;
   clock_drift_sec: number;
   canonical_payload: string;
@@ -167,6 +174,7 @@ export interface DemoModeState {
 
 export interface DashboardPayload {
   storage_mode: 'supabase_pg' | 'supabase_hybrid' | 'local_demo';
+  demo_reset_enabled: boolean;
   mqtt: {
     status: 'unconfigured' | 'connecting' | 'connected' | 'error';
     broker_configured: boolean;
@@ -184,6 +192,9 @@ export interface DashboardPayload {
     gio_bi_gan_co: number;
     ban_ghi_bi_tu_choi: number;
   };
+  export_blocked: boolean;
+  block_reason: string | null;
+  readiness_gates: ReadinessGate[];
   effective_hourly: HourlyRecord[];
   all_chain_records: HourlyRecord[];
   raw_telemetry_logs: RawTelemetryLog[];
@@ -224,6 +235,7 @@ export interface DossierReport {
   generated_at: string;
   export_blocked: boolean;
   block_reason: string | null;
+  readiness_gates: ReadinessGate[];
   site: Site;
   metadata_disclosure: {
     muc_du_lieu: string;
@@ -248,7 +260,12 @@ export interface DossierReport {
     nam_tham_chieu_he_so: number;
     dien_mua_luoi_kwh: number;
     dien_mua_luoi_mwh: number;
+    irec_da_huy_yeu_cau_mwh: number;
     irec_da_huy_mwh: number;
+    irec_bi_gioi_han_theo_dien_luoi: boolean;
+    irec_ma_chung_chi: string | null;
+    irec_chung_minh: string | null;
+    irec_la_gia_dinh_tinh_thu: boolean;
     location_based_tco2: number;
     market_based_tco2: number;
     chu_thich: string;
@@ -274,6 +291,7 @@ export interface DossierReport {
     total_chain_records: number;
     head_hash: string | null;
     latest_anchor: HashAnchor | null;
+    audit_link_token: string | null;
   };
   hourly_records: HourlyRecord[];
 }

@@ -104,7 +104,7 @@ export function verifyTelemetrySignature(
 }
 
 /**
- * Tính mã băm SHA-256 nối chuỗi cho bản ghi kho lưu trữ chống sửa (Slide B4b):
+ * Tính mã băm SHA-256 nối chuỗi cho bản ghi kho lưu trữ chống sửa (Append-Only):
  * Hash_h = SHA-256(dữ liệu chuẩn hóa bản ghi h + Hash_{h-1})
  */
 export function computeHourlyRecordHash(core: HourlyRecordCore, prevHash: string): string {

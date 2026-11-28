@@ -29,6 +29,7 @@ export function ReconciliationPage({
   onNotify,
 }: ReconciliationPageProps) {
   const canEdit = ROLE_META[role].canEdit;
+  const isFactory = role === 'nha_may';
   const isAdmin = role === 'quan_tri';
 
   const [threshold, setThreshold] = useState(dashboard.site.nguong_lech_pct);
@@ -39,6 +40,7 @@ export function ReconciliationPage({
 
   const [csvText, setCsvText] = useState(SAMPLE_EVN_CSV);
   const [granularity, setGranularity] = useState<'gio' | 'thang'>('gio');
+  const [csvFeedback, setCsvFeedback] = useState<{ tone: 'ok' | 'err'; msg: string } | null>(null);
 
   const [evnExport, setEvnExport] = useState(String(dashboard.monthly_bill.evn_ban_luoi_kwh));
   const [evnImport, setEvnImport] = useState(String(dashboard.monthly_bill.evn_mua_luoi_kwh));
@@ -96,16 +98,26 @@ export function ReconciliationPage({
 
   async function handleImportCsv() {
     if (!csvText.trim()) {
-      onNotify('Vui lòng nhập nội dung CSV hợp lệ trước khi nạp.', 'err');
+      const msg = 'Vui lòng nhập nội dung CSV hợp lệ trước khi nạp.';
+      setCsvFeedback({ tone: 'err', msg });
+      onNotify(msg, 'err');
       return;
     }
     setBusy(true);
+    setCsvFeedback(null);
     try {
       const res = await api.importCsv(csvText, granularity);
+      if (res.monthly_bill) {
+        setBillOverride(res.monthly_bill);
+      }
+      const tone = res.imported > 0 ? 'ok' : 'err';
+      setCsvFeedback({ tone, msg: res.message });
       onRefresh();
-      onNotify(res.message, res.imported > 0 ? 'ok' : 'err');
+      onNotify(res.message, tone);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Lỗi kiểm tra dữ liệu CSV', 'err');
+      const msg = err instanceof Error ? err.message : 'Lỗi kiểm tra dữ liệu CSV';
+      setCsvFeedback({ tone: 'err', msg });
+      onNotify(msg, 'err');
     } finally {
       setBusy(false);
     }
@@ -260,7 +272,7 @@ export function ReconciliationPage({
                         >
                           {st.label}
                         </span>
-                        {r.lech_nguon_pct !== null && (
+                        {r.trang_thai === 'co_lech_nguon' && r.lech_nguon_pct !== null && (
                           <span className="font-mono text-[11.5px] font-bold text-[#945804]">
                             Lệch {formatNum(r.lech_nguon_pct, 1)}%
                           </span>
@@ -278,7 +290,7 @@ export function ReconciliationPage({
                       </ul>
                     </div>
 
-                    {canEdit && (
+                    {r.trang_thai === 'co_lech_nguon' && isFactory && (
                       <button
                         type="button"
                         onClick={() => {
@@ -289,6 +301,24 @@ export function ReconciliationPage({
                       >
                         {isOpen ? 'Đóng mẫu giải trình' : 'Giải trình & tạo bản điều chỉnh'}
                       </button>
+                    )}
+
+                    {r.trang_thai === 'co_lech_nguon' && isAdmin && (
+                      <span className="text-[11.5px] px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] text-[#556250] rounded-[4px]">
+                        Chỉ Nhà máy được gửi giải trình
+                      </span>
+                    )}
+
+                    {r.trang_thai === 'bat_thuong_vat_ly' && (
+                      <span className="text-[11.5px] px-2.5 py-1 bg-[#FDF0EF] border border-[#E4A19C] text-[#A8271E] font-semibold rounded-[4px] max-w-xs">
+                        Không được giải trình — bắt buộc kiểm tra &amp; nạp lại số liệu đo đúng
+                      </span>
+                    )}
+
+                    {r.trang_thai === 'thieu_du_lieu' && (
+                      <span className="text-[11.5px] px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] text-[#556250] rounded-[4px]">
+                        Thiếu dữ liệu — không tự nội suy
+                      </span>
                     )}
                   </div>
 
@@ -471,7 +501,7 @@ export function ReconciliationPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11.5px] text-[#556250]">
-                Tự kiểm tra tiêu đề, định dạng ISO-8601 &amp; tự bỏ qua khung giờ trùng lặp.
+                Bắt buộc mốc tròn 1 giờ (chặn 09:30–10:30), chống chồng lấn &amp; tự tính lại Bước 4 EVN.
               </span>
               <button
                 type="button"
@@ -483,6 +513,18 @@ export function ReconciliationPage({
                 Nạp &amp; chạy đối chiếu
               </button>
             </div>
+
+            {csvFeedback && (
+              <div
+                className={`text-[12px] px-3 py-2 rounded-[4px] border font-medium ${
+                  csvFeedback.tone === 'ok'
+                    ? 'bg-[#EEF4E4] border-[#B8D496] text-[#2A581B]'
+                    : 'bg-[#FDF0EF] border-[#E4A19C] text-[#A8271E]'
+                }`}
+              >
+                {csvFeedback.msg}
+              </div>
+            )}
           </section>
         )}
       </div>

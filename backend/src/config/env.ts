@@ -13,6 +13,7 @@ export const env = {
   MISMATCH_THRESHOLD_PCT: Number(process.env.MISMATCH_THRESHOLD_PCT || 5),
   GRID_EMISSION_FACTOR: Number(process.env.GRID_EMISSION_FACTOR_TCO2_PER_MWH || 0.681),
   CLOCK_DRIFT_WARN_SEC: Number(process.env.CLOCK_DRIFT_WARN_SEC || 60),
+  ENABLE_DEMO_RESET: process.env.ENABLE_DEMO_RESET !== 'false',
 };
 
 export const isSupabaseConfigured = Boolean(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY);

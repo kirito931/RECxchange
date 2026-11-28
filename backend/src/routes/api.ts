@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { env } from '../config/env.js';
 import {
   DEMO_USERS,
   issueSessionToken,
@@ -9,7 +10,9 @@ import {
 import { signTelemetry, verifyHashChain } from '../crypto/signing.js';
 import {
   buildDossierReport,
+  evaluateReadinessGates,
   getEffectiveHourlyRecords,
+  isWholeOneHourSlot,
   runAntiTamper201010Test,
 } from '../engine/reconciliation.js';
 import { mqttWorker } from '../ingestion/mqttWorker.js';
@@ -18,6 +21,7 @@ import { store } from '../storage/store.js';
 import type { TelemetryDataFields, UserRole } from '../types.js';
 
 export const apiRouter = Router();
+const DEMO_RESET_ENABLED = env.ENABLE_DEMO_RESET;
 
 function extractBearerToken(req: Request): string | null {
   const auth = req.header('authorization') || '';
@@ -26,10 +30,6 @@ function extractBearerToken(req: Request): string | null {
   return qToken;
 }
 
-/**
- * Xác thực bắt buộc ở tầng server bằng chữ ký HMAC Bearer Token.
- * Chấm dứt hoàn toàn lỗ hổng gọi API trực tiếp không đăng nhập hoặc giả mạo vai trò.
- */
 function requireAuth(
   req: Request,
   res: Response,
@@ -39,7 +39,7 @@ function requireAuth(
   const payload = verifySessionToken(token);
   if (!payload) {
     res.status(401).json({
-      error: 'Phiên đăng nhập không hợp lệ hoặc chưa đăng nhập. Vui lòng đăng nhập lại.',
+      error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.',
     });
     return null;
   }
@@ -68,7 +68,6 @@ apiRouter.post('/auth/login', async (req, res) => {
   const cleanEmail = parsed.data.email.trim().toLowerCase();
   const password = parsed.data.password;
 
-  // Khớp chính xác 4 tài khoản Demo chuẩn (khóa vai trò theo đúng tài khoản!)
   const matched = Object.values(DEMO_USERS).find((u) => u.email.toLowerCase() === cleanEmail);
   if (matched) {
     if (matched.password !== password) {
@@ -96,7 +95,6 @@ apiRouter.post('/auth/login', async (req, res) => {
     return;
   }
 
-  // Tài khoản tùy chỉnh (cho phép đăng nhập thử nghiệm khi đã chọn vai trò tại trang Login)
   const chosenRole: UserRole = parsed.data.role || 'nha_may';
   const template = DEMO_USERS[chosenRole];
   const token = issueSessionToken({
@@ -124,6 +122,7 @@ apiRouter.get('/health', (_req, res) => {
   res.json({
     ok: true,
     storage_mode: store.getStorageMode(),
+    demo_reset_enabled: DEMO_RESET_ENABLED,
     mqtt: mqttWorker.getStatus(),
     site: snap.site.ma_he,
     chain_records: snap.hourly_records.length,
@@ -131,15 +130,15 @@ apiRouter.get('/health', (_req, res) => {
   });
 });
 
-// Dashboard: bắt buộc đã đăng nhập, đọc tươi 1 lượt song song từ Supabase
+// Dashboard: trả kèm readiness_gates (4 điều kiện cổng kiểm tra xuất hồ sơ)
 apiRouter.get('/dashboard', async (req, res) => {
   const actor = requireAuth(req, res);
   if (!actor) return;
 
   await store.syncFromSupabase();
   const snap = store.getSnapshot();
-  const effective = getEffectiveHourlyRecords(snap.hourly_records);
-  const chainCheck = verifyHashChain(snap.hourly_records);
+  const gateEval = evaluateReadinessGates(snap.hourly_records, snap.monthly_bill);
+  const { effective, chainCheck } = gateEval;
 
   const totalDayGen = Number(
     effective.reduce((sum, r) => sum + (r.tong_phat_kwh ?? 0), 0).toFixed(1)
@@ -167,8 +166,17 @@ apiRouter.get('/dashboard', async (req, res) => {
     (l) => l.verification_status === 'rejected'
   );
 
+  // Sắp xếp nhật ký mới nhất lên trên theo thời gian thực
+  const sortedLogs = [...snap.raw_telemetry_logs]
+    .sort((a, b) => Date.parse(b.server_received_at) - Date.parse(a.server_received_at) || b.id - a.id)
+    .slice(0, 50);
+  const sortedAnchors = [...snap.hash_anchors].sort(
+    (a, b) => Date.parse(b.sent_at) - Date.parse(a.sent_at) || b.id - a.id
+  );
+
   res.json({
     storage_mode: store.getStorageMode(),
+    demo_reset_enabled: DEMO_RESET_ENABLED,
     mqtt: mqttWorker.getStatus(),
     site: snap.site,
     devices: snap.devices.map(({ private_key_pem_demo: _hidden, ...pub }) => pub),
@@ -180,10 +188,13 @@ apiRouter.get('/dashboard', async (req, res) => {
       gio_bi_gan_co: flaggedHours.length,
       ban_ghi_bi_tu_choi: rejectedLogs.length,
     },
+    export_blocked: !gateEval.all_passed,
+    block_reason: gateEval.block_reason,
+    readiness_gates: gateEval.gates,
     effective_hourly: effective,
     all_chain_records: snap.hourly_records,
-    raw_telemetry_logs: snap.raw_telemetry_logs.slice(0, 50),
-    hash_anchors: snap.hash_anchors,
+    raw_telemetry_logs: sortedLogs,
+    hash_anchors: sortedAnchors,
     monthly_bill: snap.monthly_bill,
     chain_integrity: chainCheck,
     tampered_simulation: snap.tampered_simulation,
@@ -209,7 +220,6 @@ apiRouter.get('/stream', (req, res) => {
   });
 });
 
-// Kênh nhận gói tin phần cứng ESP32-S3 (xác thực bằng chữ ký ECDSA P-256)
 apiRouter.post('/telemetry', async (req, res) => {
   try {
     await store.syncFromSupabase();
@@ -230,13 +240,12 @@ apiRouter.get('/simulator/device-credentials', async (_req, res) => {
   res.json({
     site_id: dev.site_id,
     dev_id: dev.dev_id,
-    next_seq: dev.last_seq + 1,
+    next_seq: store.getNextSimSeq('GW01'),
     private_key_pem: dev.private_key_pem_demo,
     public_key_pem: dev.public_key_pem,
   });
 });
 
-// Cấu hình Demo Mode: chỉ Nhà máy (D1/D2) và Quản trị
 apiRouter.post('/demo/config', async (req, res) => {
   const actor = requireAuth(req, res, ['nha_may', 'quan_tri']);
   if (!actor) return;
@@ -257,9 +266,6 @@ apiRouter.post('/demo/config', async (req, res) => {
   res.json(updated);
 });
 
-// Mô phỏng gửi gói tin từ ESP32:
-// - Nhà máy & Quản trị: chạy kịch bản đèn 100W / 200W / đảo chiều DPDT (D1 & D2)
-// - Chỉ Quản trị: được kích hoạt kịch bản tấn công gửi gói sai chữ ký (forged_sig)
 apiRouter.post('/demo/simulate-tick', async (req, res) => {
   const { scenario = 'normal' } = (req.body || {}) as {
     scenario?: 'normal' | 'bulb_on_100w' | 'bulb_on_200w' | 'over_export_flag' | 'forged_sig';
@@ -293,7 +299,8 @@ apiRouter.post('/demo/simulate-tick', async (req, res) => {
     powerW = -(invW + 120);
   }
 
-  const nextSeq = dev.last_seq + 1;
+  // Không bao giờ dùng trùng seq kể cả với gói giả vừa bị từ chối!
+  const nextSeq = store.getNextSimSeq(dev.dev_id);
   const fields: TelemetryDataFields = {
     site_id: dev.site_id,
     dev_id: dev.dev_id,
@@ -311,7 +318,6 @@ apiRouter.post('/demo/simulate-tick', async (req, res) => {
   res.json(outcome);
 });
 
-// Đổi ngưỡng lệch: CHỈ Quản trị
 apiRouter.patch('/site/threshold', async (req, res) => {
   const actor = requireAuth(req, res, ['quan_tri']);
   if (!actor) return;
@@ -331,7 +337,7 @@ apiRouter.patch('/site/threshold', async (req, res) => {
   res.json(site);
 });
 
-// Nhập CSV chặt chẽ: kiểm tra tiêu đề, định dạng thời gian, số hợp lệ & CHỐNG TRÙNG LẶP!
+// Nhập CSV chặt chẽ: BẮT BUỘC mốc tròn giờ đúng 1 giờ (chặn 09:30–10:30), chống chồng lấn & trùng lặp, tự tính lại Bước 4 EVN!
 apiRouter.post('/reconciliation/import-csv', async (req, res) => {
   const actor = requireAuth(req, res, ['nha_may', 'quan_tri']);
   if (!actor) return;
@@ -353,7 +359,7 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
   const missingCols = requiredCols.filter((c) => !header.includes(c));
   if (missingCols.length > 0) {
     res.status(400).json({
-      error: `Tiêu đề CSV không hợp lệ — thiếu cột bắt buộc: ${missingCols.join(', ')}. Định dạng chuẩn: bat_dau,ket_thuc,tong_phat_kwh,ban_luoi_kwh,mua_luoi_kwh,giam_sat_ban_luoi_kwh`,
+      error: `Tiêu đề CSV không hợp lệ — thiếu cột bắt buộc: ${missingCols.join(', ')}.`,
     });
     return;
   }
@@ -362,8 +368,8 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
   await store.syncFromSupabase();
   const site = store.getSnapshot().site;
 
-  // Kiểm tra toàn bộ dòng trước khi ghi vào sổ cái (all-or-nothing validation)
   const parsedRows: Array<{
+    lineNo: number;
     bat_dau: string;
     ket_thuc: string;
     tong_phat_kwh: number | null;
@@ -385,14 +391,25 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
       return;
     }
 
-    const parseNumStrict = (colName: string, allowEmpty: boolean): number | null => {
+    if (Date.parse(ketThuc) <= Date.parse(batDau)) {
+      res.status(400).json({
+        error: `Dòng ${i + 1}: Thời điểm kết thúc phải lớn hơn thời điểm bắt đầu.`,
+      });
+      return;
+    }
+
+    if (mucDuLieu === 'gio' && !isWholeOneHourSlot(batDau, ketThuc)) {
+      res.status(400).json({
+        error: `Dòng ${i + 1}: Không chấp nhận giờ lẻ (${batDau} – ${ketThuc}). Dữ liệu theo giờ bắt buộc đúng mốc tròn 1 giờ (VD: 09:00–10:00) để chống tính trùng.`,
+      });
+      return;
+    }
+
+    const parseNumStrict = (colName: string): number | null => {
       const ci = idx(colName);
       if (ci < 0) return null;
       const raw = cols[ci];
-      if (raw === '' || raw === undefined) {
-        if (allowEmpty) return null;
-        throw new Error(`Dòng ${i + 1}: Thiếu giá trị cột ${colName}.`);
-      }
+      if (raw === '' || raw === undefined) return null;
       const n = Number(raw);
       if (!Number.isFinite(n)) {
         throw new Error(`Dòng ${i + 1}: Giá trị "${raw}" ở cột ${colName} không phải là số hợp lệ.`);
@@ -402,12 +419,13 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
 
     try {
       parsedRows.push({
+        lineNo: i + 1,
         bat_dau: batDau,
         ket_thuc: ketThuc,
-        tong_phat_kwh: parseNumStrict('tong_phat_kwh', true),
-        ban_luoi_kwh: parseNumStrict('ban_luoi_kwh', true),
-        mua_luoi_kwh: parseNumStrict('mua_luoi_kwh', true),
-        giam_sat_ban_luoi_kwh: parseNumStrict('giam_sat_ban_luoi_kwh', true),
+        tong_phat_kwh: parseNumStrict('tong_phat_kwh'),
+        ban_luoi_kwh: parseNumStrict('ban_luoi_kwh'),
+        mua_luoi_kwh: parseNumStrict('mua_luoi_kwh'),
+        giam_sat_ban_luoi_kwh: parseNumStrict('giam_sat_ban_luoi_kwh'),
         nguon_tong_phat: cols[idx('nguon_tong_phat')] || 'inverter_api',
         nguon_ban_luoi:
           cols[idx('nguon_ban_luoi')] || (mucDuLieu === 'thang' ? 'bien_ban_thang' : 'cong_to'),
@@ -418,7 +436,8 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
     }
   }
 
-  const added: unknown[] = [];
+  // Kiểm tra chồng lấn thời gian toàn lô TRƯỚC khi ghi để đảm bảo tính nguyên tử (atomic)
+  const toImport: typeof parsedRows = [];
   let skippedDuplicates = 0;
 
   for (const row of parsedRows) {
@@ -426,9 +445,46 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
       skippedDuplicates++;
       continue;
     }
+    const rStart = Date.parse(row.bat_dau);
+    const rEnd = Date.parse(row.ket_thuc);
+
+    const overlapExisting = store.hasOverlappingHourlySlot(site.ma_he, row.bat_dau, row.ket_thuc);
+    if (overlapExisting) {
+      res.status(400).json({
+        error: `Dòng ${row.lineNo}: Khung giờ (${row.bat_dau} – ${row.ket_thuc}) bị chồng lấn với bản ghi #${overlapExisting.chain_index} (${overlapExisting.bat_dau} – ${overlapExisting.ket_thuc}).`,
+      });
+      return;
+    }
+
+    const dupInBatch = toImport.find((p) => Date.parse(p.bat_dau) === rStart);
+    if (dupInBatch) {
+      skippedDuplicates++;
+      continue;
+    }
+
+    const overlapBatch = toImport.find((p) => rStart < Date.parse(p.ket_thuc) && rEnd > Date.parse(p.bat_dau));
+    if (overlapBatch) {
+      res.status(400).json({
+        error: `Dòng ${row.lineNo}: Khung giờ (${row.bat_dau} – ${row.ket_thuc}) bị chồng lấn với dòng ${overlapBatch.lineNo} trong cùng tệp CSV.`,
+      });
+      return;
+    }
+
+    toImport.push(row);
+  }
+
+  const added: unknown[] = [];
+  for (const row of toImport) {
     const rec = await store.appendHourlyFromInput({
       ma_he: site.ma_he,
-      ...row,
+      bat_dau: row.bat_dau,
+      ket_thuc: row.ket_thuc,
+      tong_phat_kwh: row.tong_phat_kwh,
+      ban_luoi_kwh: row.ban_luoi_kwh,
+      mua_luoi_kwh: row.mua_luoi_kwh,
+      giam_sat_ban_luoi_kwh: row.giam_sat_ban_luoi_kwh,
+      nguon_tong_phat: row.nguon_tong_phat,
+      nguon_ban_luoi: row.nguon_ban_luoi,
       muc_du_lieu: mucDuLieu,
     });
     added.push(rec);
@@ -443,19 +499,23 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
     );
   }
 
+  const updatedBill = store.getSnapshot().monthly_bill;
+
   res.status(added.length > 0 ? 201 : 200).json({
     imported: added.length,
     skipped_duplicates: skippedDuplicates,
+    monthly_bill: updatedBill,
     records: added,
     message:
       added.length === 0 && skippedDuplicates > 0
         ? `Bỏ qua toàn bộ ${skippedDuplicates} dòng vì khung giờ đã tồn tại trong sổ cái (chống trùng lặp).`
-        : `Đã nạp & đối chiếu ${added.length} bản ghi mới${skippedDuplicates > 0 ? ` (bỏ qua ${skippedDuplicates} dòng trùng)` : ''}.`,
+        : `Đã nạp ${added.length} bản ghi mới và tự động tính lại Bước 4 EVN (sai lệch bán lưới hiện tại: ${updatedBill.sai_lech_pct.toLocaleString('vi-VN')}%).`,
   });
 });
 
+// Giải trình giờ lệch nguồn: CHỈ Nhà máy được giải trình (Quản trị KHÔNG giải trình thay nhà máy!) & CẤM giải trình bất thường vật lý!
 apiRouter.post('/reconciliation/explain', async (req, res) => {
-  const actor = requireAuth(req, res, ['nha_may', 'quan_tri']);
+  const actor = requireAuth(req, res, ['nha_may']);
   if (!actor) return;
   const schema = z.object({
     ref_record_id: z.number().int().positive(),
@@ -482,7 +542,7 @@ apiRouter.post('/reconciliation/explain', async (req, res) => {
     );
     res.status(201).json(rec);
   } catch (err) {
-    res.status(404).json({ error: err instanceof Error ? err.message : 'Lỗi giải trình' });
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Lỗi giải trình' });
   }
 });
 
@@ -529,7 +589,6 @@ apiRouter.get('/ledger/verify', async (req, res) => {
   res.json(result);
 });
 
-// Mô phỏng sửa lén / Đặt lại kịch bản demo: CHỈ Quản trị!
 apiRouter.post('/ledger/simulate-tamper', async (req, res) => {
   const actor = requireAuth(req, res, ['quan_tri']);
   if (!actor) return;
@@ -577,21 +636,29 @@ apiRouter.post('/tests/anti-tamper-20-10-10', async (req, res) => {
   res.json(result);
 });
 
-// Hồ sơ I-REC & Scope 2: chỉ người đã đăng nhập; Kiểm toán viên không đổi được tham số retired_irec_mwh
+// Hồ sơ I-REC & Scope 2: kiểm tra đủ 4 cổng điều kiện (4-Gate Lock)
 apiRouter.get('/dossier', async (req, res) => {
   const actor = requireAuth(req, res);
   if (!actor) return;
   await store.syncFromSupabase();
   const snap = store.getSnapshot();
-  const retiredIrecMwh =
-    actor.role === 'kiem_toan_vien' ? 0 : Number(req.query.retired_irec_mwh || 0);
+
+  const irecOpts =
+    actor.role === 'kiem_toan_vien'
+      ? { retiredIrecMwh: 0 }
+      : {
+          retiredIrecMwh: Number(req.query.retired_irec_mwh || 0),
+          certCode: typeof req.query.irec_cert_code === 'string' ? req.query.irec_cert_code : '',
+          proofNote: typeof req.query.irec_proof === 'string' ? req.query.irec_proof : '',
+        };
 
   const dossier = buildDossierReport(
     snap.site,
     snap.hourly_records,
     snap.hash_anchors,
     snap.monthly_bill,
-    retiredIrecMwh
+    irecOpts,
+    snap.audit_links
   );
 
   if (req.query.log_export === 'true') {
@@ -599,7 +666,7 @@ apiRouter.get('/dossier', async (req, res) => {
       res.status(409).json({
         error: dossier.block_reason,
         export_blocked: true,
-        broken_indices: dossier.integrity.broken_indices,
+        readiness_gates: dossier.readiness_gates,
       });
       return;
     }
@@ -613,7 +680,6 @@ apiRouter.get('/dossier', async (req, res) => {
   res.json(dossier);
 });
 
-// Export CSV: hỗ trợ cả Bearer token (đã đăng nhập) lẫn audit_token (từ cổng chỉ đọc)
 apiRouter.get('/dossier/export-csv', async (req, res) => {
   await store.syncFromSupabase();
   const auditToken = typeof req.query.audit_token === 'string' ? req.query.audit_token : '';
@@ -635,15 +701,16 @@ apiRouter.get('/dossier/export-csv', async (req, res) => {
   }
 
   const snap = store.getSnapshot();
-  const chainCheck = verifyHashChain(snap.hourly_records);
-  if (!chainCheck.valid) {
+  const gateEval = evaluateReadinessGates(snap.hourly_records, snap.monthly_bill);
+  if (!gateEval.all_passed) {
     res.status(409).json({
-      error: `KHÔNG THỂ XUẤT CSV: Chuỗi mã băm SHA-256 bị can thiệp tại bản ghi #${chainCheck.broken_indices.join(', #')}.`,
+      error: gateEval.block_reason,
+      readiness_gates: gateEval.gates,
     });
     return;
   }
 
-  const effective = getEffectiveHourlyRecords(snap.hourly_records);
+  const effective = gateEval.effective;
   const headers = [
     'ma_he',
     'bat_dau',
@@ -718,7 +785,9 @@ apiRouter.get('/audit/:token', async (req, res) => {
     snap.site,
     snap.hourly_records,
     snap.hash_anchors,
-    snap.monthly_bill
+    snap.monthly_bill,
+    {},
+    snap.audit_links
   );
   const chainCheck = verifyHashChain(snap.hourly_records);
   await store.logAccess('kiem_toan_vien', `Khách truy cập (${link.label})`, 'audit_link_access', link.token);
@@ -733,10 +802,16 @@ apiRouter.get('/audit/:token', async (req, res) => {
   });
 });
 
-// Reset dữ liệu mẫu: CHỈ Quản trị!
+// Reset dữ liệu mẫu: CHỈ Quản trị & chỉ bật khi ENABLE_DEMO_RESET !== 'false'
 apiRouter.post('/admin/reset', async (req, res) => {
   const actor = requireAuth(req, res, ['quan_tri']);
   if (!actor) return;
+  if (!DEMO_RESET_ENABLED) {
+    res.status(403).json({
+      error: 'Tính năng đặt lại dữ liệu demo đã bị tắt trong môi trường vận hành chính thức.',
+    });
+    return;
+  }
   const result = await store.resetToSeed();
   res.status(result.ok ? 200 : 500).json(result);
 });

@@ -58,7 +58,7 @@ export interface RawTelemetryLog extends TelemetryDataFields {
   signature_b64: string;
   verification_status: 'accepted' | 'rejected';
   reject_reason: string | null;
-  physical_check_status: 'ok' | 'flagged';
+  physical_check_status: 'ok' | 'flagged' | 'skipped';
   physical_check_note: string | null;
   clock_drift_sec: number;
   canonical_payload: string;

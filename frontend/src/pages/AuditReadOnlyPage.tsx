@@ -1,14 +1,22 @@
 import {
   ArrowLeft,
+  CheckCircle2,
   FileSpreadsheet,
   FileText,
   Lock,
   ShieldAlert,
   ShieldCheck,
+  XCircle,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { formatDateVn, formatHourRange, formatNum, statusMeta } from '../lib/format';
+import {
+  formatDateTimeVn,
+  formatDateVn,
+  formatHourRange,
+  formatNum,
+  statusMeta,
+} from '../lib/format';
 import { openPrintableDossierPdf } from '../lib/pdfExport';
 import type { AuditLink, ChainVerificationResult, DossierReport, HashAnchor } from '../types/recx';
 
@@ -61,9 +69,11 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
 
   const { dossier, chain_integrity, audit_link } = data;
   const isBlocked = dossier.export_blocked || !chain_integrity.valid;
+  const gates = dossier.readiness_gates || [];
+  const passedGates = gates.filter((g) => g.passed).length;
 
   return (
-    <div className="min-h-screen bg-[#F9FAF4] overflow-x-hidden">
+    <div className="min-h-screen bg-[#F9FAF4] overflow-x-clip">
       <div className="bg-[#265018] text-white px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#1B3C10]">
         <div className="flex items-center gap-3 min-w-0">
           <img
@@ -116,58 +126,96 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
           <div>
             <strong>Mức xác minh:</strong> {dossier.metadata_disclosure.muc_xac_minh}
           </div>
+          <div>
+            <strong>Thời điểm xác minh:</strong> {formatDateTimeVn(dossier.generated_at)} UTC+7
+          </div>
           <div className="text-[#945804] font-semibold">
-            Lưu ý định vị: Đây là bộ hồ sơ bằng chứng đo lường &amp; đối chiếu sản lượng — KHÔNG phải
-            chứng chỉ I-REC. RECxchange không tự cấp hay xác nhận chứng chỉ.
+            Lưu ý định vị: Đây là bộ hồ sơ bằng chứng đo lường &amp; đối chiếu sản lượng — KHÔNG
+            phải chứng chỉ I-REC. RECxchange không tự cấp hay xác nhận chứng chỉ.
           </div>
         </div>
 
+        {/* Cổng kiểm tra 4 điều kiện & Chuỗi SHA-256 */}
         <div
-          className={`border rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-3 ${
-            chain_integrity.valid
+          className={`border rounded-[4px] p-4 space-y-3 ${
+            !isBlocked
               ? 'bg-[#EEF4E4] border-[#B8D496] text-[#2A581B]'
               : 'bg-[#FDF0EF] border-[#E4A19C] text-[#A8271E]'
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            {chain_integrity.valid ? (
-              <ShieldCheck className="w-5 h-5 shrink-0" />
-            ) : (
-              <ShieldAlert className="w-5 h-5 shrink-0" />
-            )}
-            <div className="text-[13px] font-semibold">
-              {chain_integrity.valid
-                ? `Xác minh chuỗi mã băm SHA-256: ĐẠT CHUẨN (${chain_integrity.total_checked} bản ghi liên kết liên tục)`
-                : `CẢNH BÁO: Chuỗi mã băm phát hiện can thiệp tại bản ghi #${chain_integrity.broken_indices.join(', #')} — Đã khóa xuất hồ sơ`}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              {!isBlocked ? (
+                <ShieldCheck className="w-5 h-5 shrink-0" />
+              ) : (
+                <ShieldAlert className="w-5 h-5 shrink-0" />
+              )}
+              <div className="text-[13px] font-semibold">
+                {!isBlocked
+                  ? `Đạt chuẩn kiểm toán (${passedGates}/${gates.length || 4} điều kiện) · Chuỗi SHA-256 toàn vẹn (${chain_integrity.total_checked} bản ghi)`
+                  : dossier.block_reason ||
+                    `CẢNH BÁO: Hồ sơ đang bị khóa (${passedGates}/${gates.length || 4} điều kiện đạt)`}
+              </div>
+            </div>
+            <div className="font-mono text-[11px] break-all">
+              Head Hash: {chain_integrity.head_hash}
             </div>
           </div>
-          <div className="font-mono text-[11px] break-all">
-            Head Hash: {chain_integrity.head_hash?.slice(0, 24)}…
-          </div>
+
+          {gates.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11.5px]">
+              {gates.map((g) => (
+                <div
+                  key={g.id}
+                  className="bg-white/90 border border-[#CFDABC] rounded-[4px] p-2.5 text-[#1D251A]"
+                >
+                  <div className="flex items-center gap-1 font-bold">
+                    {g.passed ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#2A581B] shrink-0" />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5 text-[#C8372D] shrink-0" />
+                    )}
+                    <span className={g.passed ? 'text-[#2A581B]' : 'text-[#A8271E]'}>
+                      {g.label}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[#556250]">{g.detail}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
             <div className="text-[11px] uppercase text-[#556250]">Cơ sở phát điện</div>
-            <div className="text-[16px] font-bold text-[#1D251A] mt-1">{dossier.site.ten_nha_may}</div>
+            <div className="text-[16px] font-bold text-[#1D251A] mt-1">
+              {dossier.site.ten_nha_may}
+            </div>
             <div className="text-[11.5px] text-[#556250]">
               {formatNum(dossier.site.cong_suat_kwp, 0)} kWp · Công tơ {dossier.site.so_hieu_cong_to}
             </div>
           </div>
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
-            <div className="text-[11px] uppercase text-[#556250]">Tự dùng tại chỗ (ngoài Scope 2)</div>
+            <div className="text-[11px] uppercase text-[#556250]">
+              Tự dùng tại chỗ (ngoài Scope 2)
+            </div>
             <div className="text-[22px] font-bold text-[#2A581B] tabular-nums mt-1">
               {formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1)} kWh
             </div>
           </div>
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
-            <div className="text-[11px] uppercase text-[#556250]">Scope 2 · Theo vị trí (mua lưới)</div>
+            <div className="text-[11px] uppercase text-[#556250]">
+              Scope 2 · Theo vị trí (mua lưới)
+            </div>
             <div className="text-[22px] font-bold text-[#1D251A] tabular-nums mt-1">
               {formatNum(dossier.scope2.location_based_tco2, 3)} tCO₂
             </div>
           </div>
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
-            <div className="text-[11px] uppercase text-[#556250]">Scope 2 · Theo thị trường (mua lưới)</div>
+            <div className="text-[11px] uppercase text-[#556250]">
+              Scope 2 · Theo thị trường (mua lưới)
+            </div>
             <div className="text-[22px] font-bold text-[#2A581B] tabular-nums mt-1">
               {formatNum(dossier.scope2.market_based_tco2, 3)} tCO₂
             </div>
@@ -189,14 +237,16 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                   <th className="py-2 px-3 text-right">IoT kiểm tra</th>
                   <th className="py-2 px-3 text-right">Tự dùng (kWh)</th>
                   <th className="py-2 px-3 text-left">Trạng thái</th>
+                  <th className="py-2 px-3 text-left">Hồ sơ</th>
                   <th className="py-2 px-3 text-left">SHA-256</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5ECD9]">
                 {dossier.hourly_records.map((r) => {
                   const st = statusMeta(r.trang_thai);
+                  const included = r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
                   return (
-                    <tr key={r.id}>
+                    <tr key={r.id} className={included ? '' : 'bg-[#FEFBF2]'}>
                       <td className="py-2 px-3 font-mono whitespace-nowrap">
                         {formatDateVn(r.bat_dau)}
                       </td>
@@ -221,6 +271,13 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                         >
                           {st.label}
                         </span>
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap text-[11px] font-semibold">
+                        {included ? (
+                          <span className="text-[#2A581B]">Tính vào</span>
+                        ) : (
+                          <span className="text-[#A8271E]">Loại trừ</span>
+                        )}
                       </td>
                       <td className="py-2 px-3 font-mono text-[10.5px] text-[#556250]">
                         {r.record_hash.slice(0, 16)}…

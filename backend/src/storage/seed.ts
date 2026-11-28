@@ -37,7 +37,7 @@ export interface StoreSnapshot {
 }
 
 /**
- * Tạo dữ liệu mẫu chuẩn xác theo Slide 7 & Ảnh minh họa giao diện:
+ * Tạo dữ liệu mẫu chuẩn cho Nhà máy mẫu A:
  * - Nhà máy mẫu A · Hệ áp mái 500 kWp (Ngày 15/01/2027)
  * - Tổng sản lượng trong ngày = 2.315 kWh (13 giờ có nắng: 6h -> 18h)
  * - 11/13 giờ khớp đủ 3 nguồn; 2 giờ bị gắn cờ (10h và 14h: lệch công tơ > 5%)
@@ -202,25 +202,17 @@ export function createSeedSnapshot(): StoreSnapshot {
     signature_b64: 'INVALID_FORGED_ECDSA_SIGNATURE_BASE64==',
     verification_status: 'rejected',
     reject_reason: 'Chữ ký thiết bị không khớp, bản ghi không được ghi vào kho.',
-    physical_check_status: 'flagged',
-    physical_check_note: 'Không kiểm tra vật lý do chữ ký ECDSA không hợp lệ',
+    physical_check_status: 'skipped',
+    physical_check_note: 'Bỏ qua — gói bị từ chối chữ ký ECDSA',
     clock_drift_sec: 0,
     canonical_payload: JSON.stringify(forgedPacket),
     transport: 'mqtt_tls',
   });
 
+  // Sắp xếp mới nhất trước (14:02 -> 14:00 -> 13:55)
+  raw_telemetry_logs.sort((a, b) => b.server_received_at.localeCompare(a.server_received_at));
+
   const hash_anchors: HashAnchor[] = [
-    {
-      id: 1,
-      ma_he: site.ma_he,
-      anchor_type: 'hourly_external',
-      period_label: '2027-01-15 · 12:00 UTC+7',
-      chain_index_from: 1,
-      chain_index_to: 7,
-      head_hash: hourly_records[6].record_hash,
-      recipients: ['anchor-webhook@recxchange-audit.vn'],
-      sent_at: '2027-01-15T06:00:05Z',
-    },
     {
       id: 2,
       ma_he: site.ma_he,
@@ -231,6 +223,17 @@ export function createSeedSnapshot(): StoreSnapshot {
       head_hash: hourly_records[12].record_hash,
       recipients: ['esg@nhamay-a.vn', 'dangky@irec-partner.vn'],
       sent_at: '2027-01-15T12:05:00Z',
+    },
+    {
+      id: 1,
+      ma_he: site.ma_he,
+      anchor_type: 'hourly_external',
+      period_label: '2027-01-15 · 12:00 UTC+7',
+      chain_index_from: 1,
+      chain_index_to: 7,
+      head_hash: hourly_records[6].record_hash,
+      recipients: ['anchor-webhook@recxchange-audit.vn'],
+      sent_at: '2027-01-15T06:00:05Z',
     },
   ];
 
