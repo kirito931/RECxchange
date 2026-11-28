@@ -22,6 +22,34 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  // Trượt nhẹ có gia tốc êm ái (easeInOutCubic) tới từng mục khi nhấn điều hướng
+  function smoothScrollTo(targetY: number, durationMs = 680) {
+    const startY = window.scrollY;
+    const distance = targetY - startY;
+    if (Math.abs(distance) < 2) return;
+    const startTime = performance.now();
+    const easeInOutCubic = (p: number) =>
+      p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / durationMs);
+      window.scrollTo(0, startY + distance * easeInOutCubic(progress));
+      if (progress < 1) window.requestAnimationFrame(step);
+    };
+    window.requestAnimationFrame(step);
+  }
+
+  function handleNavClick(e: React.MouseEvent<HTMLAnchorElement>, sectionId: string) {
+    e.preventDefault();
+    const el = document.getElementById(sectionId);
+    if (!el) return;
+    const headerOffset = 84;
+    const y = Math.max(0, el.getBoundingClientRect().top + window.scrollY - headerOffset);
+    smoothScrollTo(y, 680);
+    window.history.replaceState(null, '', `#${sectionId}`);
+  }
+
   return (
     <div className="min-h-screen w-full overflow-x-clip relative text-[#1D251A] flex flex-col">
       {/* ẢNH NỀN SOLAR CỐ ĐỊNH TOÀN TRANG — ĐỒNG BỘ VỚI DASHBOARD (cuộn lên hay xuống vẫn giữ nguyên 1 nền) */}
@@ -40,7 +68,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
         />
       </div>
 
-      {/* Header: trên cùng trong thoáng, khi cuộn xuống chuyển thành pill nổi bo tròn & trong suốt */}
+      {/* Header: trên cùng trong thoáng, khi cuộn xuống hóa thành Pill kính mờ (liquid glass) */}
       <div
         className={`fixed top-0 inset-x-0 z-40 transition-all duration-300 ease-out ${
           isScrolled ? 'px-3 sm:px-6 pt-3' : 'px-0 pt-0'
@@ -49,14 +77,14 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
         <header
           className={`mx-auto transition-all duration-300 ease-out ${
             isScrolled
-              ? 'max-w-5xl rounded-2xl bg-white/70 backdrop-blur-md shadow-[0_10px_32px_rgba(29,56,19,0.12)] border border-white/70 ring-1 ring-[#2A581B]/10 px-4 sm:px-5 h-14'
-              : 'max-w-full rounded-none bg-[#F9FAF4]/55 backdrop-blur-xs px-4 sm:px-6 h-16'
+              ? 'max-w-5xl rounded-full bg-white/42 backdrop-blur-xl backdrop-saturate-150 shadow-[0_10px_34px_rgba(24,52,15,0.14),inset_0_1px_0_rgba(255,255,255,0.75)] border border-white/60 px-4 sm:px-5 h-14'
+              : 'max-w-full rounded-none bg-[#F9FAF4]/50 backdrop-blur-xs px-4 sm:px-6 h-16'
           }`}
         >
           <div className="max-w-6xl mx-auto h-full flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              onClick={() => smoothScrollTo(0, 620)}
               className="flex items-center gap-2.5 cursor-pointer min-w-0"
             >
               <img
@@ -80,14 +108,26 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
               </div>
             </button>
 
-            <nav className="hidden lg:flex items-center gap-6 text-[13px] font-medium text-[#2A3A25]">
-              <a href="#architecture" className="hover:text-[#2A581B] transition-colors">
+            <nav className="hidden lg:flex items-center gap-6 text-[13px] font-medium text-[#22341D]">
+              <a
+                href="#architecture"
+                onClick={(e) => handleNavClick(e, 'architecture')}
+                className="hover:text-[#2A581B] transition-colors"
+              >
                 4 lớp kiểm soát
               </a>
-              <a href="#audiences" className="hover:text-[#2A581B] transition-colors">
+              <a
+                href="#audiences"
+                onClick={(e) => handleNavClick(e, 'audiences')}
+                className="hover:text-[#2A581B] transition-colors"
+              >
                 4 vai trò
               </a>
-              <a href="#principles" className="hover:text-[#2A581B] transition-colors">
+              <a
+                href="#principles"
+                onClick={(e) => handleNavClick(e, 'principles')}
+                className="hover:text-[#2A581B] transition-colors"
+              >
                 Định vị
               </a>
             </nav>
@@ -96,7 +136,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
               type="button"
               onClick={onGoToLogin}
               className={`text-[13px] font-semibold text-[#1D251A] bg-[#E59A1A] hover:bg-[#C8820E] border border-[#C8820E]/70 inline-flex items-center gap-1.5 cursor-pointer transition-all duration-300 shrink-0 ${
-                isScrolled ? 'px-3.5 py-1.5 rounded-xl shadow-xs' : 'px-3.5 sm:px-4 py-2 rounded-[6px]'
+                isScrolled ? 'px-4 py-1.5 rounded-full shadow-xs' : 'px-3.5 sm:px-4 py-2 rounded-[6px]'
               }`}
             >
               Đăng nhập
@@ -137,6 +177,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                 </button>
                 <a
                   href="#architecture"
+                  onClick={(e) => handleNavClick(e, 'architecture')}
                   className="px-4 py-2.5 text-[13.5px] font-semibold bg-white/82 hover:bg-white text-[#2A581B] border border-white/80 backdrop-blur-sm rounded-[8px] inline-flex items-center gap-2 shadow-xs transition-colors"
                 >
                   Quy trình 4 lớp

@@ -21,6 +21,10 @@
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   html,
   body {
     font-family: "Lexend", system-ui, -apple-system, sans-serif;
@@ -131,12 +135,61 @@
   will-change: transform;
 }
 
+/* Chuyển động cối xoay gió chậm rãi & mây trôi trên nền nông trại GreenFarm */
+@keyframes recxTurbineSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes recxCloudDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(42px, 0, 0);
+  }
+}
+
+.recx-turbine-slow-1 {
+  animation: recxTurbineSpin 18s linear infinite;
+  will-change: transform;
+}
+
+.recx-turbine-slow-2 {
+  animation: recxTurbineSpin 24s linear infinite;
+  will-change: transform;
+}
+
+.recx-turbine-slow-3 {
+  animation: recxTurbineSpin 31s linear infinite;
+  will-change: transform;
+}
+
+.recx-cloud-drift-1 {
+  animation: recxCloudDrift 34s ease-in-out infinite;
+  will-change: transform;
+}
+
+.recx-cloud-drift-2 {
+  animation: recxCloudDrift 46s ease-in-out infinite reverse;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .recx-spline-track-1,
   .recx-spline-track-2,
   .recx-spline-track-3,
   .recx-orb-1,
-  .recx-orb-2 {
+  .recx-orb-2,
+  .recx-turbine-slow-1,
+  .recx-turbine-slow-2,
+  .recx-turbine-slow-3,
+  .recx-cloud-drift-1,
+  .recx-cloud-drift-2 {
     animation: none;
   }
 }
