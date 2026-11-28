@@ -6,41 +6,86 @@ interface TurbineSpec {
   radiusRatio: number;
   baseSpeed: number;
   phase: number;
-  haze: number; // Mức mờ khí quyển theo độ xa (0 = gần, 1 = xa)
+  haze: number;
 }
 
-interface BreezeRibbon {
-  yNorm: number;
-  xPhase: number;
+interface DriftingLeaf {
+  // Góc tỏa từ thung lũng xa (x: 0.20..0.80) hướng về phía tiền cảnh
+  originX: number;
+  spreadX: number;
+  startY: number;
+  phase: number;
   speed: number;
-  length: number;
-  amp: number;
-  freq: number;
-  alpha: number;
-  width: number;
+  size: number;
+  tumbleSpeed: number;
+  tumblePhase: number;
+  kind: 'leaf' | 'pollen';
+  color: string;
 }
 
-// Tọa độ tâm trục chính xác đã đo trên ảnh 1376x768 (đồng bộ 100% ở mọi tỷ lệ màn hình nhờ phép chiếu object-cover)
+interface DepthBreeze {
+  originX: number;
+  spreadX: number;
+  phase: number;
+  speed: number;
+  alpha: number;
+  sway: number;
+}
+
+// Tọa độ tâm trục chính xác đã đo trên ảnh 1376x768 (khớp từng pixel theo phép chiếu object-cover)
 const TURBINES: TurbineSpec[] = [
   { nx: 0.1279, ny: 0.281, radiusRatio: 0.068, baseSpeed: 0.62, phase: 0.15, haze: 0.12 },
   { nx: 0.2558, ny: 0.3075, radiusRatio: 0.056, baseSpeed: 0.54, phase: 1.38, haze: 0.26 },
   { nx: 0.3372, ny: 0.3278, radiusRatio: 0.044, baseSpeed: 0.47, phase: 2.55, haze: 0.4 },
 ];
 
-// Các luồng gió nhẹ thanh mảnh lướt từ trái sang phải qua triền đồi & ruộng cỏ
-const BREEZE_RIBBONS: BreezeRibbon[] = [
-  { yNorm: 0.24, xPhase: 0.1, speed: 0.055, length: 0.22, amp: 8, freq: 2.1, alpha: 0.18, width: 1.4 },
-  { yNorm: 0.37, xPhase: 0.52, speed: 0.048, length: 0.26, amp: 10, freq: 1.8, alpha: 0.16, width: 1.3 },
-  { yNorm: 0.61, xPhase: 0.28, speed: 0.064, length: 0.24, amp: 7, freq: 2.4, alpha: 0.22, width: 1.6 },
-  { yNorm: 0.74, xPhase: 0.74, speed: 0.072, length: 0.28, amp: 9, freq: 2.0, alpha: 0.24, width: 1.8 },
-  { yNorm: 0.87, xPhase: 0.4, speed: 0.08, length: 0.3, amp: 11, freq: 1.7, alpha: 0.2, width: 1.9 },
+// Các luồng gió tỏa theo chiều sâu phối cảnh từ thung lũng xa tiến dần về phía người xem
+const DEPTH_BREEZES: DepthBreeze[] = [
+  { originX: 0.34, spreadX: -0.34, phase: 0.05, speed: 0.16, alpha: 0.17, sway: 14 },
+  { originX: 0.44, spreadX: -0.18, phase: 0.38, speed: 0.18, alpha: 0.15, sway: 12 },
+  { originX: 0.54, spreadX: 0.16, phase: 0.66, speed: 0.17, alpha: 0.16, sway: 13 },
+  { originX: 0.64, spreadX: 0.32, phase: 0.22, speed: 0.15, alpha: 0.15, sway: 15 },
+  { originX: 0.24, spreadX: -0.22, phase: 0.82, speed: 0.16, alpha: 0.14, sway: 11 },
 ];
 
+// Lá cây & hạt phấn nắng bay nhẹ từ xa vô gần theo chiều gió (nhỏ mờ ở xa -> rõ dần khi tiến gần)
+const LEAF_COLORS = ['#4A8724', '#65A32E', '#7AB838', '#3B721B', '#8BC646'];
+const DRIFTING_ITEMS: DriftingLeaf[] = Array.from({ length: 24 }, (_, i) => {
+  const isLeaf = i % 3 !== 0; // 16 lá xanh tự nhiên + 8 hạt phấn nắng nhẹ
+  const seed = (i * 0.61803398875) % 1;
+  const seed2 = ((i * 1.3247179572) % 1);
+  return {
+    originX: 0.18 + seed * 0.66,
+    spreadX: (seed - 0.48) * 0.92 + (seed2 - 0.5) * 0.18,
+    startY: 0.44 + (seed2 * 0.14),
+    phase: (i / 24 + seed2 * 0.25) % 1,
+    speed: isLeaf ? 0.085 + (i % 5) * 0.015 : 0.105 + (i % 4) * 0.018,
+    size: isLeaf ? 4.2 + (i % 4) * 1.3 : 1.7 + (i % 3) * 0.6,
+    tumbleSpeed: 1.4 + (i % 5) * 0.45,
+    tumblePhase: i * 1.3,
+    kind: isLeaf ? 'leaf' : 'pollen',
+    color: LEAF_COLORS[i % LEAF_COLORS.length],
+  };
+});
+
+// Ngọn cỏ tiền cảnh mềm mại dọc sát mép dưới (đung đưa đón luồng gió từ xa vô gần)
+const FOREGROUND_GRASS = Array.from({ length: 58 }, (_, i) => {
+  const f = i / 57;
+  const jitter = Math.sin(i * 12.9898) * 0.5;
+  return {
+    nx: Math.min(0.995, Math.max(0.005, f + jitter * 0.012)),
+    heightRatio: 0.032 + ((i * 7) % 5) * 0.011,
+    leanBase: ((i % 7) - 3) * 0.06,
+    phase: i * 0.42,
+    shade: i % 3 === 0 ? '#245114' : i % 3 === 1 ? '#366E1E' : '#4C8B28',
+  };
+});
+
 /**
- * Nền ảnh chụp thực tế nông trại sinh thái GreenFarm kết hợp hoạt ảnh vật lý nhẹ trên 1 lớp Canvas:
- * - 3 cối xoay gió xoay mượt thuận chiều kim đồng hồ cùng chiều luồng gió thổi trái -> phải
- * - Đồng cỏ & ruộng bậc thang gợn sóng mềm mại + ánh nắng lướt theo từng đợt gió (không làm rung nhà gỗ/nhà kính)
- * - Tia nắng mặt trời bình minh tính bằng lượng giác (sin/cos) hòa trộn quang học (screen)
+ * Nền ảnh chụp thực tế nông trại sinh thái GreenFarm (giữ nguyên 100% độ sắc nét ảnh gốc):
+ * - 3 cối xoay gió xoay mượt thuận chiều gió, phản ứng nhẹ theo từng đợt gió
+ * - Gió thổi theo chiều sâu từ thung lũng xa vô gần: sóng ánh sáng lướt trên đồng cỏ, dải gió phối cảnh, lá cây bay nhẹ & ngọn cỏ tiền cảnh đung đưa theo hướng gió
+ * - Tia nắng bình minh toán học (sin/cos) hòa trộn quang học đúng tâm mặt trời thật
  */
 export function GreenFarmScene() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -74,7 +119,6 @@ export function GreenFarmScene() {
       ctx.save();
       ctx.translate(cx, cy);
 
-      // 3 cánh quạt khí động học thuôn nhọn có ánh sáng bình minh hắt từ bên phải
       for (let i = 0; i < 3; i++) {
         ctx.save();
         ctx.rotate(angle + (i * Math.PI * 2) / 3);
@@ -83,7 +127,6 @@ export function GreenFarmScene() {
         const midW = Math.max(1.7, radius * 0.062);
         const tipW = Math.max(0.45, radius * 0.012);
 
-        // Thân cánh chính (pha sương nhẹ theo khoảng cách để ăn nhập 100% vào ảnh chụp thật)
         const bladeGrad = ctx.createLinearGradient(-midW, 0, midW, -radius);
         const lightShade = Math.round(236 - haze * 16);
         const darkShade = Math.round(138 + haze * 45);
@@ -100,14 +143,12 @@ export function GreenFarmScene() {
         ctx.closePath();
         ctx.fill();
 
-        // Viền mép sáng nhẹ phía đón nắng
         ctx.strokeStyle = `rgba(255, 246, 220, ${0.42 - haze * 0.22})`;
         ctx.lineWidth = 0.7;
         ctx.stroke();
         ctx.restore();
       }
 
-      // Chóp trục (nosecone spinner) gắn gọn vào đầu cột tua-bin
       const hubR = Math.max(2.0, radius * 0.068);
       const hubGrad = ctx.createRadialGradient(hubR * 0.25, -hubR * 0.2, 0.3, 0, 0, hubR);
       hubGrad.addColorStop(0, `rgba(255, 250, 236, ${0.95 - haze * 0.2})`);
@@ -143,7 +184,6 @@ export function GreenFarmScene() {
         const imgAspect = iw / ih;
         const viewAspect = width / height;
 
-        // Tính chính xác khung hình object-fit: cover
         let drawW = width;
         let drawH = height;
         let offsetX = 0;
@@ -161,151 +201,157 @@ export function GreenFarmScene() {
         const px = (nx: number) => offsetX + nx * drawW;
         const py = (ny: number) => offsetY + ny * drawH;
 
-        // 1. Vẽ nền ảnh chụp nông trại gốc sắc nét
+        // 1. Vẽ ảnh nền nông trại gốc 100% nguyên vẹn sắc nét (KHÔNG bóp méo hay cắt dải ảnh!)
         ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
 
-        // Cường độ gió tự nhiên biến thiên êm ái (đồng bộ cho cả đồng cỏ lẫn tốc độ quay tua-bin)
-        const windGust =
-          0.68 + 0.24 * Math.sin(t * 0.48) + 0.12 * Math.sin(t * 1.15 + 1.3);
+        // Nhịp gió nhẹ thổi theo chiều sâu từ xa tiến về phía tiền cảnh
+        const windGust = 0.68 + 0.24 * Math.sin(t * 0.5) + 0.12 * Math.sin(t * 1.1 + 1.2);
 
-        // 2. Hiệu ứng đồng cỏ & ruộng bậc thang gợn sóng mượt theo luồng gió trái -> phải
-        // Vùng A: Thung lũng bậc thang bên trái (y: 0.52 -> 0.65, x: 0 -> 0.56 — tránh hoàn toàn nhà gỗ & nhà kính bên phải)
+        // 2. Sóng ánh sáng gió lướt mềm từ thung lũng xa (y=0.48) tràn dần về phía tiền cảnh (y=1.0)
         if (!prefersReduced) {
-          const leftSlices = 14;
-          const leftY0 = 0.52;
-          const leftY1 = 0.65;
-          const leftXMax = 0.56;
-          for (let i = 0; i < leftSlices; i++) {
-            const f0 = i / leftSlices;
-            const f1 = (i + 1) / leftSlices;
-            const ny0 = leftY0 + (leftY1 - leftY0) * f0;
-            const ny1 = leftY0 + (leftY1 - leftY0) * f1;
-            const sy = ny0 * ih;
-            const sh = (ny1 - ny0) * ih + 1;
-            const dy = py(ny0);
-            const dh = (ny1 - ny0) * drawH + 1;
-
-            const env = Math.sin(f0 * Math.PI * 0.5); // Mềm dần từ đường chân đồi
-            const shift =
-              (2.2 * env * windGust) *
-              Math.sin(t * 1.75 - ny0 * 24) +
-              (0.9 * env) * Math.sin(t * 2.8 - ny0 * 38);
-
-            ctx.drawImage(
-              img,
-              0,
-              sy,
-              iw * leftXMax,
-              sh,
-              offsetX + shift,
-              dy,
-              drawW * leftXMax,
-              dh
-            );
-          }
-
-          // Vùng B: Toàn bộ tiền cảnh đồng cỏ & ruộng rau bậc thang (y: 0.65 -> 1.00 — 100% cây cỏ)
-          const frontSlices = 28;
-          const frontY0 = 0.65;
-          const frontY1 = 1.0;
-          for (let i = 0; i < frontSlices; i++) {
-            const f0 = i / frontSlices;
-            const f1 = (i + 1) / frontSlices;
-            const ny0 = frontY0 + (frontY1 - frontY0) * f0;
-            const ny1 = frontY0 + (frontY1 - frontY0) * f1;
-            const sy = ny0 * ih;
-            const sh = (ny1 - ny0) * ih + 1;
-            const dy = py(ny0);
-            const dh = (ny1 - ny0) * drawH + 1;
-
-            // Độ lắc tăng tự nhiên từ xa đến gần tiền cảnh
-            const depthGain = 0.25 + 0.75 * f0;
-            const shift =
-              (4.2 * depthGain * windGust) *
-              Math.sin(t * 1.9 - ny0 * 22) +
-              (1.3 * depthGain) * Math.cos(t * 3.05 - ny0 * 34);
-
-            // Mở rộng nhẹ 2 mép 10px để không lộ khoảng trống ở biên màn hình khi lắc ngang
-            ctx.drawImage(
-              img,
-              0,
-              sy,
-              iw,
-              sh,
-              offsetX - 10 + shift,
-              dy,
-              drawW + 20,
-              dh
-            );
-          }
-
-          // Dải ánh sáng gió lướt mềm từ trái sang phải trên mặt lá cỏ (tạo cảm giác gió thổi rạp mặt lúa)
           ctx.save();
           ctx.globalCompositeOperation = 'soft-light';
           for (let w = 0; w < 2; w++) {
-            const sweepPos = ((t * (0.11 + w * 0.03) + w * 0.5) % 1.45) - 0.22;
-            const gx = offsetX + sweepPos * drawW;
-            const bandW = drawW * 0.28;
-            const sheen = ctx.createLinearGradient(gx - bandW, py(0.56), gx + bandW, py(0.98));
-            sheen.addColorStop(0, 'rgba(225, 255, 185, 0)');
-            sheen.addColorStop(0.5, `rgba(240, 255, 195, ${0.18 * windGust})`);
-            sheen.addColorStop(1, 'rgba(225, 255, 185, 0)');
+            const p = (t * 0.14 + w * 0.5) % 1; // 0 (xa) -> 1 (gần)
+            const depthP = p * p; // Gia tốc theo phối cảnh gần-xa
+            const waveY = py(0.47 + depthP * 0.62);
+            const bandH = drawH * (0.045 + depthP * 0.16);
+            const fade = Math.sin(p * Math.PI);
+
+            const sheen = ctx.createLinearGradient(0, waveY - bandH, 0, waveY + bandH);
+            sheen.addColorStop(0, 'rgba(235, 255, 195, 0)');
+            sheen.addColorStop(0.5, `rgba(242, 255, 200, ${0.22 * fade * windGust})`);
+            sheen.addColorStop(1, 'rgba(235, 255, 195, 0)');
             ctx.fillStyle = sheen;
-            ctx.fillRect(0, py(0.55), width, height - py(0.55));
+            ctx.fillRect(0, Math.max(py(0.47), waveY - bandH), width, bandH * 2);
           }
           ctx.restore();
         }
 
-        // 3. Vẽ 3 cánh tua-bin gió xoay thuận chiều kim đồng hồ cùng chiều gió (trái -> phải)
+        // 3. Vẽ 3 cánh tua-bin gió xoay chậm rãi, khớp hoàn toàn với cường độ gió
         TURBINES.forEach((tb, idx) => {
           if (!prefersReduced) {
-            // Chiều dương (+) = thuận chiều kim đồng hồ (khớp hoàn toàn gió thổi từ trái sang phải)
             angles[idx] += tb.baseSpeed * (0.68 + 0.52 * windGust) * dt;
           }
           drawTurbine(px(tb.nx), py(tb.ny), tb.radiusRatio * drawH, angles[idx], tb.haze);
         });
 
-        // 4. Vài sợi gió nhẹ thanh mảnh bay ngang từ trái sang phải (mờ nhẹ tinh tế, không rối mắt)
+        // 4. Các luồng gió mảnh tỏa theo phối cảnh từ xa vô gần
         if (!prefersReduced) {
           ctx.save();
           ctx.lineCap = 'round';
-          for (const rb of BREEZE_RIBBONS) {
-            const headNorm = ((t * rb.speed + rb.xPhase) % 1.45) - 0.22;
-            const tailNorm = headNorm - rb.length;
-            const x1 = px(tailNorm);
-            const x2 = px(headNorm);
-            const baseY = py(rb.yNorm);
+          for (const bz of DEPTH_BREEZES) {
+            const pHead = (t * bz.speed + bz.phase) % 1;
+            const pTail = Math.max(0, pHead - 0.24);
+            const dTail = pTail * pTail;
+            const dHead = pHead * pHead;
 
-            // Độ trong suốt mềm mại vào/ra ở 2 biên
-            const edgeFade = Math.sin(Math.min(1, Math.max(0, (headNorm + 0.2) / 1.4)) * Math.PI);
-            const a = rb.alpha * edgeFade * windGust;
+            const x1 = px(bz.originX + bz.spreadX * dTail);
+            const y1 = py(0.46 + dTail * 0.58);
+            const x2 = px(bz.originX + bz.spreadX * dHead);
+            const y2 = py(0.46 + dHead * 0.58);
+
+            const fade = Math.sin(pHead * Math.PI);
+            const a = bz.alpha * fade * windGust;
             if (a <= 0.01) continue;
 
-            const grad = ctx.createLinearGradient(x1, baseY, x2, baseY);
+            const grad = ctx.createLinearGradient(x1, y1, x2, y2);
             grad.addColorStop(0, 'rgba(255, 252, 238, 0)');
-            grad.addColorStop(0.45, `rgba(255, 252, 238, ${a})`);
-            grad.addColorStop(0.8, `rgba(255, 246, 210, ${a * 0.75})`);
+            grad.addColorStop(0.55, `rgba(255, 252, 236, ${a})`);
             grad.addColorStop(1, 'rgba(255, 252, 238, 0)');
 
             ctx.strokeStyle = grad;
-            ctx.lineWidth = rb.width;
+            ctx.lineWidth = 0.8 + dHead * 1.5;
+            const ctrlX = (x1 + x2) * 0.5 + Math.sin(t * 1.8 + bz.phase * 6) * bz.sway * dHead;
+            const ctrlY = (y1 + y2) * 0.5;
             ctx.beginPath();
-            const steps = 18;
-            for (let s = 0; s <= steps; s++) {
-              const p = s / steps;
-              const sx = x1 + (x2 - x1) * p;
-              const sy =
-                baseY +
-                Math.sin(p * Math.PI * rb.freq - t * 2.2) * rb.amp * Math.sin(p * Math.PI);
-              if (s === 0) ctx.moveTo(sx, sy);
-              else ctx.lineTo(sx, sy);
+            ctx.moveTo(x1, y1);
+            ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          // 5. Lá cây & hạt phấn nắng bay nhẹ từ xa vô gần theo đúng hướng gió
+          for (const item of DRIFTING_ITEMS) {
+            const p = (t * item.speed + item.phase) % 1; // 0 = ở xa, 1 = sát tiền cảnh
+            const depth = p * p; // Tiến nhanh & lớn dần theo phối cảnh camera
+            const swayX = Math.sin(t * 2.1 + item.tumblePhase) * (6 + 24 * depth);
+            const swayY = Math.cos(t * 1.7 + item.tumblePhase) * (3 + 10 * depth);
+
+            const lx = px(item.originX + item.spreadX * depth) + swayX;
+            const ly = py(item.startY + depth * (1.06 - item.startY)) + swayY;
+
+            const scale = 0.28 + depth * 1.25;
+            const alpha = Math.sin(p * Math.PI) * (item.kind === 'leaf' ? 0.72 : 0.65);
+            if (alpha <= 0.02) continue;
+
+            ctx.save();
+            ctx.translate(lx, ly);
+            if (item.kind === 'leaf') {
+              ctx.rotate(
+                Math.sin(t * item.tumbleSpeed + item.tumblePhase) * 0.9 +
+                  item.spreadX * 0.7
+              );
+              const flip = 0.45 + 0.55 * Math.abs(Math.cos(t * item.tumbleSpeed * 0.8 + item.tumblePhase));
+              ctx.scale(scale, scale * flip);
+              ctx.globalAlpha = alpha;
+
+              // Hình chiếc lá mảnh tự nhiên có gân sáng
+              ctx.fillStyle = item.color;
+              ctx.beginPath();
+              ctx.moveTo(-item.size, 0);
+              ctx.quadraticCurveTo(0, -item.size * 0.55, item.size, 0);
+              ctx.quadraticCurveTo(0, item.size * 0.55, -item.size, 0);
+              ctx.closePath();
+              ctx.fill();
+
+              ctx.strokeStyle = 'rgba(230, 250, 185, 0.55)';
+              ctx.lineWidth = 0.6;
+              ctx.beginPath();
+              ctx.moveTo(-item.size * 0.75, 0);
+              ctx.lineTo(item.size * 0.75, 0);
+              ctx.stroke();
+            } else {
+              // Hạt phấn nắng lấp lánh nhẹ trong luồng gió
+              const r = item.size * scale;
+              ctx.globalAlpha = alpha * 0.85;
+              const pg = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
+              pg.addColorStop(0, 'rgba(255, 248, 200, 0.95)');
+              pg.addColorStop(1, 'rgba(255, 240, 165, 0)');
+              ctx.fillStyle = pg;
+              ctx.beginPath();
+              ctx.arc(0, 0, r * 2.2, 0, Math.PI * 2);
+              ctx.fill();
             }
+            ctx.restore();
+          }
+
+          // 6. Các ngọn cỏ tiền cảnh rất mảnh dọc mép dưới đung đưa rạp nhẹ khi từng đợt gió tiến tới
+          ctx.save();
+          const frontWave = 0.5 + 0.5 * Math.sin(t * 1.45);
+          for (const g of FOREGROUND_GRASS) {
+            const bx = g.nx * width;
+            const by = height + 4;
+            const h = height * g.heightRatio;
+            // Ngọn cỏ hơi rạp xuống & lắc nhẹ về phía trước theo từng đợt gió từ xa vô gần
+            const sway =
+              (Math.sin(t * 2.0 + g.phase) * 0.5 + 0.5) * 9 * windGust * (0.6 + 0.4 * frontWave);
+            const tipX = bx + g.leanBase * h + (g.nx - 0.5) * 14 * frontWave + sway * 0.45;
+            const tipY = by - h * (1 - 0.14 * frontWave * windGust);
+
+            ctx.strokeStyle = g.shade;
+            ctx.globalAlpha = 0.55;
+            ctx.lineWidth = 2.0;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(bx, by);
+            ctx.quadraticCurveTo(bx + (tipX - bx) * 0.35, by - h * 0.58, tipX, tipY);
             ctx.stroke();
           }
           ctx.restore();
         }
 
-        // 5. Tia nắng mặt trời toán học hòa trộn quang học (screen) đặt đúng tâm bình minh thật (67.5% x 29%)
+        // 7. Tia nắng mặt trời toán học hòa trộn quang học (screen) đặt đúng tâm bình minh (67.5% x 29%)
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         const sunX = px(0.675);
@@ -314,9 +360,9 @@ export function GreenFarmScene() {
         const glowR = Math.min(width, height) * 0.34 * pulse;
 
         const glow = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, glowR);
-        glow.addColorStop(0, 'rgba(255, 244, 195, 0.58)');
-        glow.addColorStop(0.32, 'rgba(255, 212, 114, 0.28)');
-        glow.addColorStop(0.68, 'rgba(240, 174, 52, 0.09)');
+        glow.addColorStop(0, 'rgba(255, 244, 195, 0.56)');
+        glow.addColorStop(0.32, 'rgba(255, 212, 114, 0.26)');
+        glow.addColorStop(0.68, 'rgba(240, 174, 52, 0.08)');
         glow.addColorStop(1, 'rgba(240, 174, 52, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
@@ -328,7 +374,7 @@ export function GreenFarmScene() {
           const angle = (i * Math.PI * 2) / beamCount + t * 0.07;
           const spread = 0.042 + 0.016 * Math.sin(t * 1.3 + i * 1.15);
           const reach = glowR * (0.85 + 0.2 * Math.sin(t * 1.45 + i * 0.9));
-          const alpha = 0.09 + 0.055 * Math.cos(t * 1.1 - i * 0.75);
+          const alpha = 0.085 + 0.05 * Math.cos(t * 1.1 - i * 0.75);
 
           const bGrad = ctx.createRadialGradient(sunX, sunY, 14, sunX, sunY, reach);
           bGrad.addColorStop(0, `rgba(255, 234, 160, ${alpha * 1.6})`);
@@ -344,7 +390,7 @@ export function GreenFarmScene() {
         ctx.restore();
       }
 
-      // Phủ dịu cực nhẹ giúp hộp Đăng nhập kính mờ luôn nổi bật và rõ chữ
+      // Phủ dịu cực nhẹ giúp hộp Đăng nhập kính mờ nổi bật và sắc nét
       const vignette = ctx.createRadialGradient(
         width * 0.5,
         height * 0.5,
@@ -353,8 +399,8 @@ export function GreenFarmScene() {
         height * 0.5,
         Math.max(width, height) * 0.72
       );
-      vignette.addColorStop(0, 'rgba(18, 40, 12, 0.16)');
-      vignette.addColorStop(1, 'rgba(10, 24, 7, 0.30)');
+      vignette.addColorStop(0, 'rgba(18, 40, 12, 0.15)');
+      vignette.addColorStop(1, 'rgba(10, 24, 7, 0.28)');
       ctx.fillStyle = vignette;
       ctx.fillRect(0, 0, width, height);
 
@@ -373,7 +419,6 @@ export function GreenFarmScene() {
 
   return (
     <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
-      {/* Ảnh tĩnh hiển thị tức thì trong lúc Canvas đang khởi tạo */}
       <img
         src="/login-greenfarm-bg.jpg"
         alt="Nông trại sinh thái xanh GreenFarm"
