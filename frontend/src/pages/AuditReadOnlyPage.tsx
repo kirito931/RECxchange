@@ -15,7 +15,7 @@ import {
   formatDateVn,
   formatHourRange,
   formatNum,
-  statusMeta,
+  recordStatusDisplay,
 } from '../lib/format';
 import { openPrintableDossierPdf } from '../lib/pdfExport';
 import type { AuditLink, ChainVerificationResult, DossierReport, HashAnchor } from '../types/recx';
@@ -107,12 +107,13 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
             Xuất PDF
           </button>
           {!isBlocked && (
-            <a
-              href={api.getExportCsvUrl(token)}
-              className="px-3 py-1.5 text-[12px] font-semibold bg-white text-[#2A581B] rounded-[4px] inline-flex items-center gap-1.5"
+            <button
+              type="button"
+              onClick={() => void api.downloadCsv(dossier.selected_period, token)}
+              className="px-3 py-1.5 text-[12px] font-semibold bg-white text-[#2A581B] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" /> Tải CSV
-            </a>
+            </button>
           )}
         </div>
       </div>
@@ -201,24 +202,45 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
               Tự dùng tại chỗ (ngoài Scope 2)
             </div>
             <div className="text-[22px] font-bold text-[#2A581B] tabular-nums mt-1">
-              {formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1)} kWh
+              {isBlocked ? (
+                <span className="text-[#A8271E]">—</span>
+              ) : (
+                `${formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1)} kWh`
+              )}
             </div>
+            {isBlocked && (
+              <div className="text-[11px] text-[#A8271E] mt-0.5">Đang khóa (chưa đủ điều kiện)</div>
+            )}
           </div>
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
             <div className="text-[11px] uppercase text-[#556250]">
               Scope 2 · Theo vị trí (mua lưới)
             </div>
             <div className="text-[22px] font-bold text-[#1D251A] tabular-nums mt-1">
-              {formatNum(dossier.scope2.location_based_tco2, 3)} tCO₂
+              {isBlocked ? (
+                <span className="text-[#A8271E]">—</span>
+              ) : (
+                `${formatNum(dossier.scope2.location_based_tco2, 3)} tCO₂`
+              )}
             </div>
+            {isBlocked && (
+              <div className="text-[11px] text-[#A8271E] mt-0.5">Không hiển thị khi hồ sơ khóa</div>
+            )}
           </div>
           <div className="bg-white border border-[#CFDABC] rounded-[4px] p-4">
             <div className="text-[11px] uppercase text-[#556250]">
               Scope 2 · Theo thị trường (mua lưới)
             </div>
             <div className="text-[22px] font-bold text-[#2A581B] tabular-nums mt-1">
-              {formatNum(dossier.scope2.market_based_tco2, 3)} tCO₂
+              {isBlocked ? (
+                <span className="text-[#A8271E]">—</span>
+              ) : (
+                `${formatNum(dossier.scope2.official_market_based_tco2 ?? dossier.scope2.location_based_tco2, 3)} tCO₂`
+              )}
             </div>
+            {isBlocked && (
+              <div className="text-[11px] text-[#A8271E] mt-0.5">Không hiển thị khi hồ sơ khóa</div>
+            )}
           </div>
         </div>
 
@@ -243,7 +265,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
               </thead>
               <tbody className="divide-y divide-[#E5ECD9]">
                 {dossier.hourly_records.map((r) => {
-                  const st = statusMeta(r.trang_thai);
+                  const st = recordStatusDisplay(r);
                   const included = r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
                   return (
                     <tr key={r.id} className={included ? '' : 'bg-[#FEFBF2]'}>

@@ -1,5 +1,11 @@
 import type { DossierReport } from '../types/recx';
-import { formatDateTimeVn, formatDateVn, formatHourRange, formatNum, statusMeta } from './format';
+import {
+  formatDateTimeVn,
+  formatDateVn,
+  formatHourRange,
+  formatNum,
+  recordStatusDisplay,
+} from './format';
 
 export function openPrintableDossierPdf(dossier: DossierReport) {
   if (dossier.export_blocked || !dossier.integrity.chain_valid) {
@@ -44,7 +50,7 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
   const rowsHtml = dossier.hourly_records
     .map((r) => {
       const included = r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
-      const st = statusMeta(r.trang_thai);
+      const st = recordStatusDisplay(r);
       return `
       <tr class="${included ? '' : 'excluded'}">
         <td>${formatDateVn(r.bat_dau)}</td>
@@ -119,8 +125,8 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
       </div>
     </div>
     <div style="text-align:right;">
-      <div><strong>${dossier.site.ten_nha_may}</strong> · ${formatNum(dossier.site.cong_suat_kwp, 0)} kWp</div>
-      <div class="sub">Mã hệ: ${dossier.site.ma_he} | Công tơ EVN: ${dossier.site.so_hieu_cong_to}</div>
+      <div><strong>${dossier.site.ten_nha_may}</strong> · ${formatNum(dossier.site.cong_suat_kwp, 0)} kWp · Kỳ ${dossier.selected_period_label}</div>
+      <div class="sub">Mã hệ: ${dossier.site.ma_he} | Công tơ EVN: ${dossier.site.so_hieu_cong_to} | Biên bản EVN: ${dossier.monthly_bill.so_bien_ban_evn || '—'}</div>
       <div class="sub">Thời điểm xuất: ${generatedVn} (UTC+7)</div>
     </div>
   </div>
@@ -150,7 +156,7 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
     <tbody>
       <tr><td>Scope 2 · Theo vị trí (Location-based)</td><td class="num">${formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)}</td><td class="num bold">${formatNum(dossier.scope2.location_based_tco2, 3)}</td><td>Tính trên toàn bộ điện mua từ lưới quốc gia</td></tr>
       <tr><td>Scope 2 · Theo thị trường (Market-based chính thức)</td><td class="num">${formatNum(Math.max(0, dossier.scope2.dien_mua_luoi_mwh - officialRetiredMwh), 3)}</td><td class="num bold">${formatNum(officialMarketTco2, 3)}</td><td>${officialRetiredMwh > 0 ? `Đã khấu trừ ${formatNum(officialRetiredMwh, 3)} MWh I-REC (Mã chứng chỉ: ${dossier.scope2.irec_ma_chung_chi} · Chứng từ: ${dossier.scope2.irec_chung_minh})` : dossier.scope2.irec_la_gia_dinh_tinh_thu ? 'Không đưa giả định I-REC chưa có chứng từ vào bản in chính thức (giữ bằng số Theo vị trí)' : 'Chưa áp dụng chứng chỉ I-REC đã hủy cho phần điện mua lưới'}</td></tr>
-      <tr><td><strong>Trình bày riêng:</strong> Điện mặt trời tự dùng tại chỗ</td><td class="num">${formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3)}</td><td class="num bold">0</td><td>Không nằm trong Scope 2 (tham chiếu phát thải lưới tránh được: ${formatNum(dossier.on_site_renewable.tham_chieu_phat_thai_luoi_tranh_duoc_tco2, 3)} tCO₂)</td></tr>
+      <tr><td><strong>Trình bày riêng:</strong> Điện mặt trời tự dùng tại chỗ</td><td class="num">${formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3)}</td><td class="num bold">0</td><td>Tự động/ký số: ${formatNum(dossier.on_site_renewable.tu_dung_tu_thiet_bi_kwh, 1)} kWh${dossier.on_site_renewable.so_gio_nhap_tay > 0 ? ` · Nhập tay thay thế (không chữ ký TB): ${formatNum(dossier.on_site_renewable.tu_dung_nhap_tay_kwh, 1)} kWh (${dossier.on_site_renewable.so_gio_nhap_tay} giờ)` : ''} · Tham chiếu tránh phát thải lưới: ${formatNum(dossier.on_site_renewable.tham_chieu_phat_thai_luoi_tranh_duoc_tco2, 3)} tCO₂</td></tr>
     </tbody>
   </table>
 

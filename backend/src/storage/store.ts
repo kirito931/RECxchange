@@ -145,8 +145,9 @@ class RecxStore {
         return;
       }
 
-      // Đọc trạng thái runtime chung (demo_mode, tampered_simulation, demo_private_key) từ Supabase
+      // Đọc trạng thái runtime chung (demo_mode, tampered_simulation, demo_private_key, monthly_bill_doc) từ Supabase
       let savedDemoPrivKey: string | undefined;
+      let savedBillDocNo: string | undefined;
       if (!rtRes.error && Array.isArray(rtRes.data)) {
         for (const row of rtRes.data) {
           if (row.key === 'demo_mode' && row.value) {
@@ -155,6 +156,8 @@ class RecxStore {
             this.state.tampered_simulation = row.value;
           } else if (row.key === 'gw01_demo_private_key' && row.value?.pem) {
             savedDemoPrivKey = String(row.value.pem);
+          } else if (row.key === 'monthly_bill_doc' && row.value?.so_bien_ban_evn) {
+            savedBillDocNo = String(row.value.so_bien_ban_evn);
           }
         }
       }
@@ -213,18 +216,23 @@ class RecxStore {
       }
 
       if (!billRes.error && billRes.data) {
+        const docMatch = String(billRes.data.ghi_chu || '').match(/\[Biên bản EVN:\s*([^\]]+)\]/);
+        const docNo =
+          savedBillDocNo || docMatch?.[1]?.trim() || this.state.monthly_bill.so_bien_ban_evn || 'BB-EVN-BD-2026-0115';
         this.state.monthly_bill = reconcileMonthlyBill(
           this.state.hourly_records,
           Number(billRes.data.evn_ban_luoi_kwh),
           Number(billRes.data.evn_mua_luoi_kwh),
-          billRes.data.ky_chot
+          billRes.data.ky_chot,
+          docNo
         );
       } else {
         this.state.monthly_bill = reconcileMonthlyBill(
           this.state.hourly_records,
           this.state.monthly_bill.evn_ban_luoi_kwh,
           this.state.monthly_bill.evn_mua_luoi_kwh,
-          this.state.monthly_bill.ky_chot
+          this.state.monthly_bill.ky_chot,
+          savedBillDocNo || this.state.monthly_bill.so_bien_ban_evn || 'BB-EVN-BD-2026-0115'
         );
       }
 
@@ -401,6 +409,19 @@ class RecxStore {
           }))
       ),
       sb.from('audit_links').upsert(seed.audit_links),
+      sb.from('monthly_bills').upsert({
+        ma_he: seed.site.ma_he,
+        ky_chot: seed.monthly_bill.ky_chot,
+        evn_ban_luoi_kwh: seed.monthly_bill.evn_ban_luoi_kwh,
+        evn_mua_luoi_kwh: seed.monthly_bill.evn_mua_luoi_kwh,
+        he_thong_ban_luoi_kwh: seed.monthly_bill.he_thong_ban_luoi_kwh,
+        he_thong_mua_luoi_kwh: seed.monthly_bill.he_thong_mua_luoi_kwh,
+        sai_lech_pct: seed.monthly_bill.sai_lech_pct,
+        dat_nguong_2pct: seed.monthly_bill.dat_nguong_2pct,
+        ghi_chu: seed.monthly_bill.ghi_chu,
+        updated_at: seed.monthly_bill.ngay_cap_nhat,
+      }),
+      this.saveRuntimeKey('monthly_bill_doc', { so_bien_ban_evn: seed.monthly_bill.so_bien_ban_evn }),
       this.saveRuntimeKey('demo_mode', seed.demo_mode),
       this.saveRuntimeKey('tampered_simulation', seed.tampered_simulation),
     ]);
@@ -658,7 +679,8 @@ class RecxStore {
       this.state.hourly_records,
       this.state.monthly_bill.evn_ban_luoi_kwh,
       this.state.monthly_bill.evn_mua_luoi_kwh,
-      this.state.monthly_bill.ky_chot
+      this.state.monthly_bill.ky_chot,
+      this.state.monthly_bill.so_bien_ban_evn
     );
     this.persistLocal();
 
@@ -719,28 +741,34 @@ class RecxStore {
     if (!target) {
       throw new Error(`Không tìm thấy bản ghi gốc id=${refRecordId}`);
     }
-    if (target.trang_thai !== 'co_lech_nguon') {
+    const effective = this.getEffectiveHourlySlot(target.ma_he, target.bat_dau);
+    if (effective?.trang_thai === 'da_giai_trinh') {
+      throw new Error(
+        `Khung giờ này đã được giải trình trước đó (bản ghi điều chỉnh #${effective.chain_index}). Không tạo thêm bản ghi giải trình trùng lặp trong chuỗi.`
+      );
+    }
+    if (!effective || effective.trang_thai !== 'co_lech_nguon') {
       throw new Error(
         'Chỉ khung giờ lệch nguồn giữa IoT và công tơ mới được giải trình. Khung giờ bất thường vật lý hoặc thiếu dữ liệu không được giải trình để đưa vào hồ sơ.'
       );
     }
     const core: HourlyRecordCore = {
-      ma_he: target.ma_he,
-      bat_dau: target.bat_dau,
-      ket_thuc: target.ket_thuc,
-      tong_phat_kwh: target.tong_phat_kwh,
-      ban_luoi_kwh: target.ban_luoi_kwh,
-      mua_luoi_kwh: target.mua_luoi_kwh,
-      tu_dung_kwh: target.tu_dung_kwh,
-      giam_sat_ban_luoi_kwh: target.giam_sat_ban_luoi_kwh,
-      nguon_tong_phat: target.nguon_tong_phat,
-      nguon_ban_luoi: target.nguon_ban_luoi,
-      muc_du_lieu: target.muc_du_lieu,
+      ma_he: effective.ma_he,
+      bat_dau: effective.bat_dau,
+      ket_thuc: effective.ket_thuc,
+      tong_phat_kwh: effective.tong_phat_kwh,
+      ban_luoi_kwh: effective.ban_luoi_kwh,
+      mua_luoi_kwh: effective.mua_luoi_kwh,
+      tu_dung_kwh: effective.tu_dung_kwh,
+      giam_sat_ban_luoi_kwh: effective.giam_sat_ban_luoi_kwh,
+      nguon_tong_phat: effective.nguon_tong_phat,
+      nguon_ban_luoi: effective.nguon_ban_luoi,
+      muc_du_lieu: effective.muc_du_lieu,
       trang_thai: 'da_giai_trinh',
-      lech_nguon_pct: target.lech_nguon_pct,
-      flag_reasons: target.flag_reasons,
+      lech_nguon_pct: effective.lech_nguon_pct,
+      flag_reasons: effective.flag_reasons,
       record_type: 'dieu_chinh',
-      ref_record_id: target.id,
+      ref_record_id: effective.id,
       adjustment_reason: adjustmentReason,
       evidence_note: evidenceNote,
     };
@@ -899,30 +927,35 @@ class RecxStore {
   public async updateMonthlyBill(
     evnExportKwh: number,
     evnImportKwh: number,
-    kyChot: string
+    kyChot: string,
+    soBienBanEvn: string
   ): Promise<MonthlyBillSummary> {
     const bill = reconcileMonthlyBill(
       this.state.hourly_records,
       evnExportKwh,
       evnImportKwh,
-      kyChot
+      kyChot,
+      soBienBanEvn
     );
     this.state.monthly_bill = bill;
     this.persistLocal();
 
     if (this.supabase) {
-      await this.supabase.from('monthly_bills').upsert({
-        ma_he: this.state.site.ma_he,
-        ky_chot: bill.ky_chot,
-        evn_ban_luoi_kwh: bill.evn_ban_luoi_kwh,
-        evn_mua_luoi_kwh: bill.evn_mua_luoi_kwh,
-        he_thong_ban_luoi_kwh: bill.he_thong_ban_luoi_kwh,
-        he_thong_mua_luoi_kwh: bill.he_thong_mua_luoi_kwh,
-        sai_lech_pct: bill.sai_lech_pct,
-        dat_nguong_2pct: bill.dat_nguong_2pct,
-        ghi_chu: bill.ghi_chu,
-        updated_at: bill.ngay_cap_nhat,
-      });
+      await Promise.all([
+        this.supabase.from('monthly_bills').upsert({
+          ma_he: this.state.site.ma_he,
+          ky_chot: bill.ky_chot,
+          evn_ban_luoi_kwh: bill.evn_ban_luoi_kwh,
+          evn_mua_luoi_kwh: bill.evn_mua_luoi_kwh,
+          he_thong_ban_luoi_kwh: bill.he_thong_ban_luoi_kwh,
+          he_thong_mua_luoi_kwh: bill.he_thong_mua_luoi_kwh,
+          sai_lech_pct: bill.sai_lech_pct,
+          dat_nguong_2pct: bill.dat_nguong_2pct,
+          ghi_chu: bill.ghi_chu,
+          updated_at: bill.ngay_cap_nhat,
+        }),
+        this.saveRuntimeKey('monthly_bill_doc', { so_bien_ban_evn: bill.so_bien_ban_evn }),
+      ]);
     }
 
     return bill;

@@ -131,6 +131,7 @@ export interface AccessAuditLog {
 
 export interface MonthlyBillSummary {
   ky_chot: string;
+  so_bien_ban_evn: string;
   evn_ban_luoi_kwh: number;
   evn_mua_luoi_kwh: number;
   he_thong_ban_luoi_kwh: number;
@@ -233,6 +234,10 @@ export interface AntiTamper201010Result {
 
 export interface DossierReport {
   generated_at: string;
+  selected_period: string;
+  selected_period_label: string;
+  available_periods: string[];
+  has_evn_bill_for_period: boolean;
   export_blocked: boolean;
   block_reason: string | null;
   readiness_gates: ReadinessGate[];
@@ -248,6 +253,9 @@ export interface DossierReport {
     tong_ban_luoi_kwh: number;
     tong_mua_luoi_kwh: number;
     tu_dung_du_dieu_kien_kwh: number;
+    tu_dung_tu_thiet_bi_ky_so_kwh: number;
+    tu_dung_nhap_tay_thay_the_kwh: number;
+    so_gio_nhap_tay_thay_the: number;
     tu_dung_bi_loai_do_co_kwh: number;
     tong_tieu_thu_nha_may_kwh: number;
     ty_le_dien_sach_tu_dung_pct: number;
@@ -274,6 +282,9 @@ export interface DossierReport {
   on_site_renewable: {
     tu_dung_hop_le_kwh: number;
     tu_dung_hop_le_mwh: number;
+    tu_dung_tu_thiet_bi_kwh: number;
+    tu_dung_nhap_tay_kwh: number;
+    so_gio_nhap_tay: number;
     phat_thai_tai_cho_tco2: number;
     tham_chieu_phat_thai_luoi_tranh_duoc_tco2: number;
     ghi_chu: string;

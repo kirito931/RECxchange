@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Calendar,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -24,7 +25,7 @@ import {
   formatDateVn,
   formatHourRange,
   formatNum,
-  statusMeta,
+  recordStatusDisplay,
 } from '../lib/format';
 import { downloadJson, openPrintableDossierPdf } from '../lib/pdfExport';
 import type { DashboardPayload, DossierReport, UserRole } from '../types/recx';
@@ -43,6 +44,7 @@ export function DossierReportPage({
   onNotify,
 }: DossierReportPageProps) {
   const [dossier, setDossier] = useState<DossierReport | null>(null);
+  const [selectedPeriod, setSelectedPeriod] = useState<string>('');
 
   // Tách trạng thái nhập nháp & trạng thái đã áp dụng để bấm Tab/nhập số không gây reload hay nhảy trang
   const [irecMwhInput, setIrecMwhInput] = useState<string>('0');
@@ -63,11 +65,24 @@ export function DossierReportPage({
 
   useEffect(() => {
     void api
-      .getDossier(false, 'json', effectiveIrecMwh, effectiveIrecCert, effectiveIrecProof)
-      .then(setDossier)
+      .getDossier(
+        false,
+        'json',
+        effectiveIrecMwh,
+        effectiveIrecCert,
+        effectiveIrecProof,
+        selectedPeriod || undefined
+      )
+      .then((res) => {
+        setDossier(res);
+        if (!selectedPeriod && res.selected_period) {
+          setSelectedPeriod(res.selected_period);
+        }
+      })
       .catch(() => {});
   }, [
     role,
+    selectedPeriod,
     effectiveIrecMwh,
     effectiveIrecCert,
     effectiveIrecProof,
@@ -119,14 +134,32 @@ export function DossierReportPage({
         'pdf',
         effectiveIrecMwh,
         effectiveIrecCert,
-        effectiveIrecProof
+        effectiveIrecProof,
+        dossier.selected_period
       );
       setDossier(fresh);
       openPrintableDossierPdf(fresh);
       onRefresh();
-      onNotify('Đã mở bản in PDF Hồ sơ điện sạch (đã ghi nhật ký xuất file).');
+      onNotify(`Đã mở bản in PDF Hồ sơ kỳ ${fresh.selected_period_label} (đã ghi nhật ký xuất file).`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Không thể xuất PDF', 'err');
+    }
+  }
+
+  async function handleExportCsv() {
+    if (!dossier || dossier.export_blocked) {
+      onNotify(
+        dossier?.block_reason || 'Đang khóa tải CSV vì chưa đạt đủ 4 điều kiện kiểm tra hồ sơ.',
+        'err'
+      );
+      return;
+    }
+    try {
+      await api.downloadCsv(dossier.selected_period);
+      onRefresh();
+      onNotify(`Đã tải tệp CSV hồ sơ kỳ ${dossier.selected_period_label} (kèm cột Tính vào hồ sơ).`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Không thể tải CSV', 'err');
     }
   }
 
@@ -144,11 +177,12 @@ export function DossierReportPage({
         'json',
         effectiveIrecMwh,
         effectiveIrecCert,
-        effectiveIrecProof
+        effectiveIrecProof,
+        dossier.selected_period
       );
-      downloadJson(fresh, `RECxchange_${fresh.site.ma_he}_dossier.json`);
+      downloadJson(fresh, `RECxchange_${fresh.site.ma_he}_${fresh.selected_period}_dossier.json`);
       onRefresh();
-      onNotify('Đã tải gói hồ sơ JSON kèm chuỗi mã băm SHA-256.');
+      onNotify(`Đã tải gói hồ sơ JSON kỳ ${fresh.selected_period_label} kèm chuỗi mã băm SHA-256.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Không thể tải JSON', 'err');
     }
@@ -186,12 +220,17 @@ export function DossierReportPage({
     );
   }
 
-  const isBlocked = dossier.export_blocked || dashboard.export_blocked;
+  const isBlocked = dossier.export_blocked;
+  const isChainBroken = !dossier.integrity.chain_valid;
   const gates = dossier.readiness_gates || dashboard.readiness_gates || [];
   const passedCount = gates.filter((g) => g.passed).length;
   const auditUrlPreview = dossier.integrity.audit_link_token
     ? `${window.location.origin}/audit/${dossier.integrity.audit_link_token}`
     : 'Chưa tạo đường dẫn kiểm toán';
+  const formatYm = (ym: string) => {
+    const m = ym.match(/^(\d{4})-(\d{2})$/);
+    return m ? `${m[2]}/${m[1]}` : ym;
+  };
 
   return (
     <div className="space-y-5">
@@ -221,20 +260,39 @@ export function DossierReportPage({
               <ShieldCheck className="w-4 h-4 text-[#2A581B]" />
             )}
             <h3 className="text-[14.5px] font-bold text-[#1D251A]">
-              Cổng kiểm tra 4 điều kiện xuất hồ sơ (4-Gate Lock)
+              Cổng kiểm tra 4 điều kiện xuất hồ sơ — Kỳ {dossier.selected_period_label}
             </h3>
           </div>
-          <span
-            className={`text-[11.5px] font-semibold px-2.5 py-0.5 rounded-[3px] border ${
-              isBlocked
-                ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
-                : 'bg-[#EEF4E4] text-[#2A581B] border-[#B8D496]'
-            }`}
-          >
-            {isBlocked
-              ? `Đang khóa xuất (${passedCount}/${gates.length} đạt)`
-              : `Sẵn sàng xuất (${passedCount}/${gates.length} đạt)`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {dossier.available_periods.length > 0 && (
+              <label className="inline-flex items-center gap-1.5 text-[12px] text-[#556250]">
+                <Calendar className="w-3.5 h-3.5 text-[#2A581B]" />
+                <span>Kỳ báo cáo:</span>
+                <select
+                  value={dossier.selected_period}
+                  onChange={(e) => setSelectedPeriod(e.target.value)}
+                  className="px-2 py-1 bg-[#FAFBF5] border border-[#CFDABC] rounded-[4px] text-[12px] font-semibold text-[#1D251A]"
+                >
+                  {dossier.available_periods.map((ym) => (
+                    <option key={ym} value={ym}>
+                      Kỳ {formatYm(ym)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <span
+              className={`text-[11.5px] font-semibold px-2.5 py-0.5 rounded-[3px] border ${
+                isBlocked
+                  ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
+                  : 'bg-[#EEF4E4] text-[#2A581B] border-[#B8D496]'
+              }`}
+            >
+              {isBlocked
+                ? `Đang khóa xuất (${passedCount}/${gates.length} đạt)`
+                : `Sẵn sàng xuất (${passedCount}/${gates.length} đạt)`}
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -311,13 +369,14 @@ export function DossierReportPage({
                 <Lock className="w-4 h-4" /> CSV (Đã khóa)
               </span>
             ) : (
-              <a
-                href={api.getExportCsvUrl()}
-                className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center gap-1.5"
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4" />
                 Tải CSV
-              </a>
+              </button>
             )}
 
             <button
@@ -464,15 +523,27 @@ export function DossierReportPage({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-4">
             <div className="text-[11.5px] uppercase font-semibold text-[#556250]">
-              Điện mua từ lưới quốc gia
+              Điện mua từ lưới quốc gia (Kỳ {dossier.selected_period_label})
             </div>
             <div className="mt-1.5 text-[24px] font-bold text-[#1D251A] tabular-nums">
-              {formatNum(dossier.scope2.dien_mua_luoi_kwh, 1)}{' '}
-              <span className="text-[13px] font-medium text-[#556250]">kWh</span>
+              {isChainBroken ? (
+                <span className="text-[#A8271E]">—</span>
+              ) : (
+                <>
+                  {formatNum(dossier.scope2.dien_mua_luoi_kwh, 1)}{' '}
+                  <span className="text-[13px] font-medium text-[#556250]">kWh</span>
+                </>
+              )}
             </div>
             <p className="mt-1.5 text-[11.5px] text-[#556250] tabular-nums">
-              Tương đương <strong>{formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)} MWh</strong> từ
-              công tơ EVN.
+              {isChainBroken ? (
+                'Đang khóa số liệu vì chuỗi mã băm phát hiện can thiệp.'
+              ) : (
+                <>
+                  Tương đương <strong>{formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)} MWh</strong>{' '}
+                  từ công tơ EVN.
+                </>
+              )}
             </p>
           </div>
 
@@ -481,12 +552,19 @@ export function DossierReportPage({
               Scope 2 · Theo vị trí (Location-based)
             </div>
             <div className="mt-1.5 text-[24px] font-bold text-[#1D251A] tabular-nums">
-              {formatNum(dossier.scope2.location_based_tco2, 3)}{' '}
-              <span className="text-[13px] font-medium text-[#556250]">tấn CO₂</span>
+              {isChainBroken ? (
+                <span className="text-[#A8271E]">—</span>
+              ) : (
+                <>
+                  {formatNum(dossier.scope2.location_based_tco2, 3)}{' '}
+                  <span className="text-[13px] font-medium text-[#556250]">tấn CO₂</span>
+                </>
+              )}
             </div>
             <p className="mt-1.5 text-[11.5px] text-[#556250] tabular-nums">
-              = {formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)} MWh ×{' '}
-              {formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3)} tCO₂/MWh.
+              {isChainBroken
+                ? 'Không hiển thị số phát thải khi dữ liệu chưa toàn vẹn.'
+                : `= ${formatNum(dossier.scope2.dien_mua_luoi_mwh, 3)} MWh × ${formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3)} tCO₂/MWh.`}
             </p>
           </div>
 
@@ -513,19 +591,36 @@ export function DossierReportPage({
             </div>
             <div
               className={`mt-1.5 text-[24px] font-bold tabular-nums ${
-                dossier.scope2.irec_la_gia_dinh_tinh_thu ? 'text-[#945804]' : 'text-[#2A581B]'
+                isChainBroken
+                  ? 'text-[#A8271E]'
+                  : dossier.scope2.irec_la_gia_dinh_tinh_thu
+                    ? 'text-[#945804]'
+                    : 'text-[#2A581B]'
               }`}
             >
-              {formatNum(dossier.scope2.market_based_tco2, 3)}{' '}
-              <span className="text-[13px] font-medium">tấn CO₂</span>
+              {isChainBroken ? (
+                '—'
+              ) : (
+                <>
+                  {formatNum(dossier.scope2.market_based_tco2, 3)}{' '}
+                  <span className="text-[13px] font-medium">tấn CO₂</span>
+                </>
+              )}
             </div>
             <p className="mt-1.5 text-[11.5px] text-[#32452A] tabular-nums">
-              Đã khấu trừ <strong>{formatNum(dossier.scope2.irec_da_huy_mwh, 3)} MWh</strong> I-REC
-              {dossier.scope2.irec_ma_chung_chi
-                ? ` (${dossier.scope2.irec_ma_chung_chi})`
-                : dossier.scope2.irec_da_huy_mwh > 0
-                  ? ' (chưa có mã chứng chỉ)'
-                  : ' trên phần mua lưới.'}
+              {isChainBroken ? (
+                'Đang khóa số liệu vì chuỗi mã băm bị lỗi.'
+              ) : (
+                <>
+                  Đã khấu trừ <strong>{formatNum(dossier.scope2.irec_da_huy_mwh, 3)} MWh</strong>{' '}
+                  I-REC
+                  {dossier.scope2.irec_ma_chung_chi
+                    ? ` (${dossier.scope2.irec_ma_chung_chi})`
+                    : dossier.scope2.irec_da_huy_mwh > 0
+                      ? ' (chỉ tính thử, không đưa vào PDF/tuyên bố chính thức)'
+                      : ' trên phần mua lưới.'}
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -555,6 +650,19 @@ export function DossierReportPage({
               Chiếm <strong>{formatNum(dossier.summary.ty_le_dien_sach_tu_dung_pct, 1)}%</strong>{' '}
               tổng điện tiêu thụ nhà máy.
             </p>
+            {dossier.on_site_renewable.so_gio_nhap_tay > 0 && (
+              <div className="mt-2 pt-2 border-t border-[#B8D496] text-[11px] text-[#8A5004] space-y-0.5 tabular-nums">
+                <div>
+                  • Nguồn tự động/ký số:{' '}
+                  <strong>{formatNum(dossier.on_site_renewable.tu_dung_tu_thiet_bi_kwh, 1)} kWh</strong>
+                </div>
+                <div>
+                  • Nhập tay thay thế (không chữ ký TB):{' '}
+                  <strong>{formatNum(dossier.on_site_renewable.tu_dung_nhap_tay_kwh, 1)} kWh</strong>{' '}
+                  ({dossier.on_site_renewable.so_gio_nhap_tay} giờ)
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-4">
@@ -892,7 +1000,7 @@ export function DossierReportPage({
                   </thead>
                   <tbody className="divide-y divide-[#E5ECD9]">
                     {dossier.hourly_records.map((r) => {
-                      const st = statusMeta(r.trang_thai);
+                      const st = recordStatusDisplay(r);
                       const included =
                         r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
                       return (

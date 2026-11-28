@@ -19,8 +19,8 @@ interface ReconciliationPageProps {
 }
 
 const SAMPLE_EVN_CSV = `bat_dau,ket_thuc,tong_phat_kwh,ban_luoi_kwh,mua_luoi_kwh,giam_sat_ban_luoi_kwh,nguon_tong_phat,nguon_ban_luoi
-2027-02-01T09:00:00+07:00,2027-02-01T10:00:00+07:00,250.5,24.2,98.0,24.5,inverter_api,cong_to
-2027-02-01T10:00:00+07:00,2027-02-01T11:00:00+07:00,312.0,30.0,91.5,34.8,inverter_api,cong_to`;
+2026-02-01T09:00:00+07:00,2026-02-01T10:00:00+07:00,250.5,24.2,98.0,24.5,inverter_api,cong_to
+2026-02-01T10:00:00+07:00,2026-02-01T11:00:00+07:00,312.0,30.0,91.5,34.8,inverter_api,cong_to`;
 
 export function ReconciliationPage({
   dashboard,
@@ -55,6 +55,7 @@ export function ReconciliationPage({
   const [evnExport, setEvnExport] = useState(String(dashboard.monthly_bill.evn_ban_luoi_kwh));
   const [evnImport, setEvnImport] = useState(String(dashboard.monthly_bill.evn_mua_luoi_kwh));
   const [kyChot, setKyChot] = useState(dashboard.monthly_bill.ky_chot);
+  const [soBienBanEvn, setSoBienBanEvn] = useState(dashboard.monthly_bill.so_bien_ban_evn || '');
   const [billOverride, setBillOverride] = useState(dashboard.monthly_bill);
   const [busy, setBusy] = useState(false);
 
@@ -67,6 +68,7 @@ export function ReconciliationPage({
     setEvnExport(String(dashboard.monthly_bill.evn_ban_luoi_kwh));
     setEvnImport(String(dashboard.monthly_bill.evn_mua_luoi_kwh));
     setKyChot(dashboard.monthly_bill.ky_chot);
+    setSoBienBanEvn(dashboard.monthly_bill.so_bien_ban_evn || '');
   }, [dashboard.monthly_bill.ngay_cap_nhat]);
 
   const flaggedRecords = dashboard.effective_hourly.filter(
@@ -116,14 +118,9 @@ export function ReconciliationPage({
     setReplaceErr(null);
     setRepGen(r.tong_phat_kwh !== null ? String(r.tong_phat_kwh) : '');
     setRepExp(r.ban_luoi_kwh !== null ? String(r.ban_luoi_kwh) : '');
-    setRepImp(r.mua_luoi_kwh !== null ? String(r.mua_luoi_kwh) : '90');
-    setRepIot(
-      r.giam_sat_ban_luoi_kwh !== null
-        ? String(r.giam_sat_ban_luoi_kwh)
-        : r.ban_luoi_kwh !== null
-          ? String(r.ban_luoi_kwh)
-          : ''
-    );
+    setRepImp(r.mua_luoi_kwh !== null ? String(r.mua_luoi_kwh) : '');
+    // TUYỆT ĐỐI KHÔNG tự điền sẵn số IoT từ công tơ EVN! Nếu thiếu IoT thì bắt buộc để trống.
+    setRepIot(r.giam_sat_ban_luoi_kwh !== null ? String(r.giam_sat_ban_luoi_kwh) : '');
     setRepReason('');
     setRepEvidence('');
   }
@@ -213,6 +210,13 @@ export function ReconciliationPage({
       onNotify('Vui lòng nhập tên kỳ chốt chỉ số điện lực.', 'err');
       return;
     }
+    if (!soBienBanEvn.trim() || soBienBanEvn.trim().length < 4) {
+      onNotify(
+        'Vui lòng nhập số hiệu biên bản hoặc tên tệp chốt chỉ số EVN (tối thiểu 4 ký tự).',
+        'err'
+      );
+      return;
+    }
     const expVal = Number(evnExport);
     const impVal = Number(evnImport);
     if (!Number.isFinite(expVal) || expVal < 0 || !Number.isFinite(impVal) || impVal < 0) {
@@ -221,11 +225,16 @@ export function ReconciliationPage({
     }
     setBusy(true);
     try {
-      const updated = await api.updateMonthlyBill(expVal, impVal, kyChot.trim());
+      const updated = await api.updateMonthlyBill(
+        expVal,
+        impVal,
+        kyChot.trim(),
+        soBienBanEvn.trim()
+      );
       setBillOverride(updated);
       onRefresh();
       onNotify(
-        `Đã lưu đối chiếu biên bản EVN (Bán lưới: ${formatNum(updated.evn_ban_luoi_kwh, 1)} kWh · Mua lưới: ${formatNum(updated.evn_mua_luoi_kwh, 1)} kWh).`
+        `Đã lưu đối chiếu biên bản EVN ${updated.so_bien_ban_evn} (Bán lưới: ${formatNum(updated.evn_ban_luoi_kwh, 1)} kWh · Mua lưới: ${formatNum(updated.evn_mua_luoi_kwh, 1)} kWh).`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Lỗi cập nhật biên bản', 'err');
@@ -438,9 +447,11 @@ export function ReconciliationPage({
                       noValidate
                       className="mt-3 pt-3 border-t border-[#E5C17A] space-y-3"
                     >
-                      <div className="text-[11.5px] text-[#2A581B] font-medium">
-                        Bản ghi thay thế sẽ được ghi thêm (append-only) vào chuỗi SHA-256 với nhãn{' '}
-                        <strong>Thay thế #{r.id}</strong> — bản gốc vẫn được giữ nguyên để kiểm toán.
+                      <div className="text-[11.5px] text-[#8A5004] bg-[#FEF6E4] border border-[#E5C17A] rounded-[4px] px-3 py-2 font-medium">
+                        Bản ghi thay thế sẽ được ghi thêm (append-only) với nhãn{' '}
+                        <strong>Thay thế · Nhập tay (không có chữ ký thiết bị)</strong> và tách
+                        riêng trong hồ sơ — bản gốc vẫn được giữ nguyên. Tuyệt đối không sao chép số
+                        từ công tơ EVN sang ô IoT đang trống.
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-[12px]">
                         <div>
@@ -479,6 +490,7 @@ export function ReconciliationPage({
                             min="0"
                             value={repIot}
                             onChange={(e) => setRepIot(e.target.value)}
+                            placeholder="Nhập số đo thực từ IoT..."
                             className="w-full px-2.5 py-1.5 bg-white border border-[#CFDABC] rounded-[4px] font-mono"
                           />
                         </div>
@@ -636,13 +648,27 @@ export function ReconciliationPage({
 
           {canEdit ? (
             <form onSubmit={handleUpdateBill} noValidate className="space-y-3 text-[12.5px]">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-medium text-[#556250] mb-1">Kỳ chốt</label>
+                  <label className="block text-[11px] font-medium text-[#556250] mb-1">
+                    Kỳ chốt (MM/YYYY) *
+                  </label>
                   <input
                     value={kyChot}
                     onChange={(e) => setKyChot(e.target.value)}
+                    placeholder="VD: 01/2026 (Dữ liệu ngày mẫu)"
                     className="w-full px-2.5 py-1.5 border border-[#CFDABC] rounded-[4px] bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-[#556250] mb-1">
+                    Số hiệu biên bản / tệp EVN *
+                  </label>
+                  <input
+                    value={soBienBanEvn}
+                    onChange={(e) => setSoBienBanEvn(e.target.value)}
+                    placeholder="VD: BB-EVN-BD-2026-0115"
+                    className="w-full px-2.5 py-1.5 border border-[#CFDABC] rounded-[4px] font-mono bg-white"
                   />
                 </div>
                 <div>
@@ -716,8 +742,8 @@ export function ReconciliationPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11.5px] text-[#556250]">
-                CSV mẫu thuộc kỳ 02/2027 (không làm lệch biên bản 01/2027). Bắt buộc đủ 3 nguồn, mốc
-                tròn 1 giờ &amp; chặn xung đột số liệu.
+                CSV mẫu thuộc kỳ 02/2026 (tách riêng khỏi biên bản 01/2026). Bắt buộc đủ 3 nguồn,
+                mốc tròn 1 giờ &amp; chặn xung đột số liệu.
               </span>
               <button
                 type="button"

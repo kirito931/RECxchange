@@ -38,7 +38,7 @@ export interface StoreSnapshot {
 
 /**
  * Tạo dữ liệu mẫu chuẩn cho Nhà máy mẫu A:
- * - Nhà máy mẫu A · Hệ áp mái 500 kWp (Ngày 15/01/2027)
+ * - Nhà máy mẫu A · Hệ áp mái 500 kWp (Ngày 15/01/2026)
  * - Tổng sản lượng trong ngày = 2.315 kWh (13 giờ có nắng: 6h -> 18h)
  * - 11/13 giờ khớp đủ 3 nguồn; 2 giờ bị gắn cờ (10h và 14h: lệch công tơ > 5%)
  * - 1 bản ghi giả lúc 14:02 bị từ chối do chữ ký ECDSA P-256 không khớp
@@ -68,7 +68,7 @@ export function createSeedSnapshot(): StoreSnapshot {
     public_key_pem: keys.publicKeyPem,
     private_key_pem_demo: keys.privateKeyPem,
     last_seq: 1024,
-    last_seen_at: '2027-01-15T11:00:00.000Z',
+    last_seen_at: '2026-01-15T11:00:00.000Z',
     firmware_version: 'v1.0.0-poc',
     is_active: true,
   };
@@ -107,8 +107,8 @@ export function createSeedSnapshot(): StoreSnapshot {
     const core = reconcileHourlyRecord(
       {
         ma_he: site.ma_he,
-        bat_dau: `2027-01-15T${hStart}:00:00+07:00`,
-        ket_thuc: `2027-01-15T${hEnd}:00:00+07:00`,
+        bat_dau: `2026-01-15T${hStart}:00:00+07:00`,
+        ket_thuc: `2026-01-15T${hEnd}:00:00+07:00`,
         tong_phat_kwh: row.gen,
         ban_luoi_kwh: row.exp,
         mua_luoi_kwh: row.imp,
@@ -126,7 +126,7 @@ export function createSeedSnapshot(): StoreSnapshot {
       chain_index: idCounter,
       prev_hash: prevHash,
       record_hash,
-      created_at: `2027-01-15T${hEnd}:01:05+07:00`,
+      created_at: `2026-01-15T${hEnd}:01:05+07:00`,
     });
     prevHash = record_hash;
     idCounter++;
@@ -138,7 +138,7 @@ export function createSeedSnapshot(): StoreSnapshot {
     site_id: site.ma_he,
     dev_id: device.dev_id,
     seq: 1023,
-    ts: '2027-01-15T06:55:00Z',
+    ts: '2026-01-15T06:55:00Z',
     imp_kwh: 15240.12,
     exp_kwh: 1185.4,
     power_w: 318400,
@@ -148,7 +148,7 @@ export function createSeedSnapshot(): StoreSnapshot {
   raw_telemetry_logs.push({
     id: 1,
     ...validPacket1,
-    server_received_at: '2027-01-15T06:55:02Z',
+    server_received_at: '2026-01-15T06:55:02Z',
     signature_b64: signed1.sig,
     verification_status: 'accepted',
     reject_reason: null,
@@ -163,7 +163,7 @@ export function createSeedSnapshot(): StoreSnapshot {
     site_id: site.ma_he,
     dev_id: device.dev_id,
     seq: 1024,
-    ts: '2027-01-15T07:00:00Z',
+    ts: '2026-01-15T07:00:00Z',
     imp_kwh: 15248.95,
     exp_kwh: 1188.2,
     power_w: 312600,
@@ -173,7 +173,7 @@ export function createSeedSnapshot(): StoreSnapshot {
   raw_telemetry_logs.push({
     id: 2,
     ...validPacket2,
-    server_received_at: '2027-01-15T07:00:01Z',
+    server_received_at: '2026-01-15T07:00:01Z',
     signature_b64: signed2.sig,
     verification_status: 'accepted',
     reject_reason: null,
@@ -189,7 +189,7 @@ export function createSeedSnapshot(): StoreSnapshot {
     site_id: site.ma_he,
     dev_id: device.dev_id,
     seq: 1025,
-    ts: '2027-01-15T07:02:00Z',
+    ts: '2026-01-15T07:02:00Z',
     imp_kwh: 15249.1,
     exp_kwh: 1188.25,
     power_w: 490000,
@@ -198,7 +198,7 @@ export function createSeedSnapshot(): StoreSnapshot {
   raw_telemetry_logs.push({
     id: 3,
     ...forgedPacket,
-    server_received_at: '2027-01-15T07:02:00Z',
+    server_received_at: '2026-01-15T07:02:00Z',
     signature_b64: 'INVALID_FORGED_ECDSA_SIGNATURE_BASE64==',
     verification_status: 'rejected',
     reject_reason: 'Chữ ký thiết bị không khớp, bản ghi không được ghi vào kho.',
@@ -210,43 +210,43 @@ export function createSeedSnapshot(): StoreSnapshot {
   });
 
   // Sắp xếp mới nhất trước (14:02 -> 14:00 -> 13:55)
-  raw_telemetry_logs.sort((a, b) => b.server_received_at.localeCompare(a.server_received_at));
+  raw_telemetry_logs.sort((a, b) => b.id - a.id);
 
   const hash_anchors: HashAnchor[] = [
     {
       id: 2,
       ma_he: site.ma_he,
       anchor_type: 'daily_email',
-      period_label: 'Tổng hợp cuối ngày 15/01/2027',
+      period_label: 'Tổng hợp cuối ngày 15/01/2026',
       chain_index_from: 1,
       chain_index_to: 13,
       head_hash: hourly_records[12].record_hash,
       recipients: ['esg@nhamay-a.vn', 'dangky@irec-partner.vn'],
-      sent_at: '2027-01-15T12:05:00Z',
+      sent_at: '2026-01-15T12:05:00Z',
     },
     {
       id: 1,
       ma_he: site.ma_he,
       anchor_type: 'hourly_external',
-      period_label: '2027-01-15 · 12:00 UTC+7',
+      period_label: '2026-01-15 · 12:00 UTC+7',
       chain_index_from: 1,
       chain_index_to: 7,
       head_hash: hourly_records[6].record_hash,
       recipients: ['anchor-webhook@recxchange-audit.vn'],
-      sent_at: '2027-01-15T06:00:05Z',
+      sent_at: '2026-01-15T06:00:05Z',
     },
   ];
 
-  const defaultAuditToken = 'audit-bd001-2027q1-' + crypto.randomBytes(4).toString('hex');
+  const defaultAuditToken = 'audit-bd001-2026q1-' + crypto.randomBytes(4).toString('hex');
   const audit_links: AuditLink[] = [
     {
       token: defaultAuditToken,
       ma_he: site.ma_he,
-      label: 'Đường dẫn kiểm toán chỉ đọc — Đánh giá Quý 1/2027',
+      label: 'Đường dẫn kiểm toán chỉ đọc — Đánh giá Quý 1/2026',
       created_by: 'Nguyễn Quang Tùng (Quản trị)',
       expires_at: '2027-06-30T23:59:59+07:00',
       is_active: true,
-      created_at: '2027-01-15T12:10:00Z',
+      created_at: '2026-01-15T12:10:00Z',
     },
   ];
 
@@ -258,21 +258,27 @@ export function createSeedSnapshot(): StoreSnapshot {
       action: 'verify_chain',
       target: 'BD-001 (13 bản ghi)',
       metadata: { status: 'dat_chuan' },
-      created_at: '2027-01-15T12:05:02Z',
+      created_at: '2026-01-15T12:05:02Z',
     },
     {
       id: 2,
       actor_role: 'nha_may',
       actor_name: 'Nhân viên tuân thủ — Nhà máy mẫu A',
       action: 'view_dashboard',
-      target: 'Tổng quan ngày 15/01/2027',
+      target: 'Tổng quan ngày 15/01/2026',
       metadata: {},
-      created_at: '2027-01-15T12:12:00Z',
+      created_at: '2026-01-15T12:12:00Z',
     },
   ];
 
   // Biên bản chốt chỉ số điện lực (tổng bán lưới hệ thống = 220.8 kWh; EVN chốt = 222.5 kWh -> sai lệch 0.76% < 2%)
-  const monthly_bill = reconcileMonthlyBill(hourly_records, 222.5, 1495.0, '01/2027 (Dữ liệu ngày mẫu)');
+  const monthly_bill = reconcileMonthlyBill(
+    hourly_records,
+    222.5,
+    1495.0,
+    '01/2026 (Dữ liệu ngày mẫu)',
+    'BB-EVN-BD-2026-0115'
+  );
 
   const demo_mode: DemoModeState = {
     enabled: false,

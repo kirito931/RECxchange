@@ -128,6 +128,7 @@ export interface AccessAuditLog {
 
 export interface MonthlyBillSummary {
   ky_chot: string;
+  so_bien_ban_evn: string;
   evn_ban_luoi_kwh: number;
   evn_mua_luoi_kwh: number;
   he_thong_ban_luoi_kwh: number;

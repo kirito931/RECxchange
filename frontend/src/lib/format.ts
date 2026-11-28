@@ -72,6 +72,24 @@ export function formatDateTimeVn(iso: string): string {
   }
 }
 
+export function isManualReplacement(r: HourlyRecord): boolean {
+  return (
+    (r.record_type === 'dieu_chinh' && Boolean(r.adjustment_reason?.startsWith('[Thay thế'))) ||
+    r.nguon_tong_phat === 'nhap_tay' ||
+    r.nguon_ban_luoi === 'nhap_tay'
+  );
+}
+
+export function recordStatusDisplay(r: HourlyRecord): { label: string; badgeClass: string } {
+  if (isManualReplacement(r)) {
+    return {
+      label: 'Thay thế · Nhập tay (không chữ ký TB)',
+      badgeClass: 'bg-[#FFF3DA] text-[#8A5004] border-[#E5B85B]',
+    };
+  }
+  return statusMeta(r.trang_thai);
+}
+
 export function statusMeta(status: HourlyRecord['trang_thai']): {
   label: string;
   badgeClass: string;

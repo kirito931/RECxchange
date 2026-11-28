@@ -4,6 +4,7 @@ import test from 'node:test';
 import { issueSessionToken, verifySessionToken } from '../crypto/authToken.js';
 import {
   canonicalizeTelemetryFixed2,
+  computeHourlyRecordHash,
   generateDeviceKeyPair,
   signTelemetry,
   verifyHashChain,
@@ -114,7 +115,13 @@ test('Cổng kiểm tra 4 điều kiện: trượt Bước 4 EVN (>2%) hoặc s�
   const seed = createSeedSnapshot();
 
   // Trường hợp 1: Biên bản EVN sai lệch > 2% -> phải khóa xuất hồ sơ!
-  const badBill = reconcileMonthlyBill(seed.hourly_records, 100.0, 1495.0, '01/2027');
+  const badBill = reconcileMonthlyBill(
+    seed.hourly_records,
+    100.0,
+    1495.0,
+    '01/2026',
+    'BB-EVN-BD-2026-0115'
+  );
   assert.equal(badBill.dat_nguong_2pct, false);
   const dossierBadBill = buildDossierReport(
     seed.site,
@@ -124,6 +131,10 @@ test('Cổng kiểm tra 4 điều kiện: trượt Bước 4 EVN (>2%) hoặc s�
   );
   assert.equal(dossierBadBill.export_blocked, true);
   assert.equal(dossierBadBill.readiness_gates.find((g) => g.id === 'evn_bill_2pct')?.passed, false);
+
+  // Trường hợp 1b: Thiếu số hiệu biên bản EVN -> cũng khóa xuất hồ sơ!
+  const noDocBill = reconcileMonthlyBill(seed.hourly_records, 222.5, 1495.0, '01/2026', '');
+  assert.equal(noDocBill.dat_nguong_2pct, false);
 
   // Trường hợp 2: Sửa lén +25 kWh ở bản ghi #6 -> khóa hồ sơ & eligible = 0
   seed.hourly_records[5].tu_dung_kwh = (seed.hourly_records[5].tu_dung_kwh ?? 0) + 25;
@@ -170,23 +181,60 @@ test('Scope 2 chuẩn GHG Protocol, phân biệt giả định I-REC & giới h�
     false
   );
 
-  // Bước 4 tách theo kỳ: thêm bản ghi tháng 02/2027 không làm lệch biên bản 01/2027
+  // Bước 4 & Hồ sơ tách theo kỳ: thêm bản ghi tháng 02/2026 nối đúng chuỗi SHA-256 — không làm lệch biên bản 01/2026 và KHÔNG lọt vào hồ sơ 01/2026!
+  const lastJan = seed.hourly_records[seed.hourly_records.length - 1];
+  const febCore = reconcileHourlyRecord(
+    {
+      ma_he: seed.site.ma_he,
+      bat_dau: '2026-02-01T09:00:00+07:00',
+      ket_thuc: '2026-02-01T10:00:00+07:00',
+      tong_phat_kwh: 240,
+      ban_luoi_kwh: 20,
+      mua_luoi_kwh: 80,
+      giam_sat_ban_luoi_kwh: 20.1,
+      nguon_tong_phat: 'inverter_api',
+      nguon_ban_luoi: 'cong_to',
+    },
+    seed.site
+  );
   const febRecord = {
-    ...seed.hourly_records[0],
-    id: 99,
-    chain_index: 99,
-    bat_dau: '2027-02-01T09:00:00+07:00',
-    ket_thuc: '2027-02-01T10:00:00+07:00',
-    ban_luoi_kwh: 5000,
+    ...febCore,
+    id: 14,
+    chain_index: lastJan.chain_index + 1,
+    prev_hash: lastJan.record_hash,
+    record_hash: computeHourlyRecordHash(febCore, lastJan.record_hash),
+    created_at: new Date().toISOString(),
   };
   const janBill = reconcileMonthlyBill(
     [...seed.hourly_records, febRecord],
     222.5,
     1495.0,
-    '01/2027 (Dữ liệu ngày mẫu)'
+    '01/2026 (Dữ liệu ngày mẫu)',
+    'BB-EVN-BD-2026-0115'
   );
   assert.equal(janBill.dat_nguong_2pct, true);
   assert.equal(janBill.he_thong_ban_luoi_kwh, 220.8);
+
+  const janDossier = buildDossierReport(
+    seed.site,
+    [...seed.hourly_records, febRecord],
+    seed.hash_anchors,
+    janBill,
+    { periodYm: '2026-01' }
+  );
+  assert.equal(janDossier.hourly_records.length, 13);
+  assert.equal(janDossier.export_blocked, false);
+
+  // Kỳ 02/2026 chưa có biên bản EVN -> phải báo khóa xuất!
+  const febDossier = buildDossierReport(
+    seed.site,
+    [...seed.hourly_records, febRecord],
+    seed.hash_anchors,
+    janBill,
+    { periodYm: '2026-02' }
+  );
+  assert.equal(febDossier.export_blocked, true);
+  assert.equal(febDossier.has_evn_bill_for_period, false);
 
   const serialized = JSON.stringify(dossier).toLowerCase();
   assert.equal(serialized.includes('cbam'), false);

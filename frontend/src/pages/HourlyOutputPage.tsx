@@ -23,7 +23,7 @@ import {
   formatHourRange,
   formatNum,
   formatTimeShort,
-  statusMeta,
+  recordStatusDisplay,
 } from '../lib/format';
 import type { DashboardPayload, UserRole } from '../types/recx';
 
@@ -357,7 +357,7 @@ export function HourlyOutputPage({
             </thead>
             <tbody className="divide-y divide-[#E5ECD9]">
               {filteredRows.map((r) => {
-                const st = statusMeta(r.trang_thai);
+                const st = recordStatusDisplay(r);
                 const isFlagged = r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh';
                 return (
                   <tr

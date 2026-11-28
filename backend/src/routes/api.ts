@@ -11,7 +11,7 @@ import { signTelemetry, verifyHashChain } from '../crypto/signing.js';
 import {
   buildDossierReport,
   evaluateReadinessGates,
-  getEffectiveHourlyRecords,
+  isManualReplacementRecord,
   isWholeOneHourSlot,
   runAntiTamper201010Test,
 } from '../engine/reconciliation.js';
@@ -23,11 +23,21 @@ import type { TelemetryDataFields, UserRole } from '../types.js';
 export const apiRouter = Router();
 const DEMO_RESET_ENABLED = env.ENABLE_DEMO_RESET;
 
+function requireDemoEnabled(res: Response): boolean {
+  if (!DEMO_RESET_ENABLED) {
+    res.status(403).json({
+      error: 'API chế độ demo đã bị tắt trong môi trường vận hành chính thức.',
+    });
+    return false;
+  }
+  return true;
+}
+
+// Chỉ nhận Bearer Token qua HTTP Header (không chấp nhận ?token= trên URL để tránh lộ lịch sử/log)
 function extractBearerToken(req: Request): string | null {
   const auth = req.header('authorization') || '';
   if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
-  const qToken = typeof req.query.token === 'string' ? req.query.token : null;
-  return qToken;
+  return null;
 }
 
 function requireAuth(
@@ -229,6 +239,7 @@ apiRouter.post('/telemetry', async (req, res) => {
 });
 
 apiRouter.get('/simulator/device-credentials', async (_req, res) => {
+  if (!requireDemoEnabled(res)) return;
   await store.syncFromSupabase();
   const dev = store.getDevice('GW01');
   if (!dev || !dev.private_key_pem_demo) {
@@ -247,6 +258,7 @@ apiRouter.get('/simulator/device-credentials', async (_req, res) => {
 apiRouter.post('/demo/config', async (req, res) => {
   const actor = requireAuth(req, res, ['nha_may', 'quan_tri']);
   if (!actor) return;
+  if (!requireDemoEnabled(res)) return;
   const schema = z.object({
     enabled: z.boolean().optional(),
     mock_inverter_w: z.number().min(50).max(500000).optional(),
@@ -265,12 +277,24 @@ apiRouter.post('/demo/config', async (req, res) => {
 });
 
 apiRouter.post('/demo/simulate-tick', async (req, res) => {
-  const { scenario = 'normal' } = (req.body || {}) as {
-    scenario?: 'normal' | 'bulb_on_100w' | 'bulb_on_200w' | 'over_export_flag' | 'forged_sig';
-  };
+  const scenarioSchema = z.object({
+    scenario: z
+      .enum(['normal', 'bulb_on_100w', 'bulb_on_200w', 'over_export_flag', 'forged_sig'])
+      .default('normal'),
+  });
+  const parsedScenario = scenarioSchema.safeParse(req.body || {});
+  if (!parsedScenario.success) {
+    res.status(400).json({
+      error:
+        'Tên kịch bản demo không hợp lệ. Chỉ chấp nhận: normal, bulb_on_100w, bulb_on_200w, over_export_flag, forged_sig.',
+    });
+    return;
+  }
+  const { scenario } = parsedScenario.data;
   const allowed: UserRole[] = scenario === 'forged_sig' ? ['quan_tri'] : ['nha_may', 'quan_tri'];
   const actor = requireAuth(req, res, allowed);
   if (!actor) return;
+  if (!requireDemoEnabled(res)) return;
 
   await store.syncFromSupabase();
   const dev = store.getDevice('GW01');
@@ -459,6 +483,40 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
     eqNum(a.mua_luoi_kwh, b.mua_luoi_kwh) &&
     eqNum(a.giam_sat_ban_luoi_kwh, b.giam_sat_ban_luoi_kwh);
 
+  const describeMetricDiffs = (
+    oldM: {
+      tong_phat_kwh: number | null;
+      ban_luoi_kwh: number | null;
+      mua_luoi_kwh: number | null;
+      giam_sat_ban_luoi_kwh: number | null;
+    },
+    newM: {
+      tong_phat_kwh: number | null;
+      ban_luoi_kwh: number | null;
+      mua_luoi_kwh: number | null;
+      giam_sat_ban_luoi_kwh: number | null;
+    }
+  ): string => {
+    const diffs: string[] = [];
+    const fmt = (v: number | null) =>
+      v === null || v === undefined ? 'trống' : `${v.toLocaleString('vi-VN')} kWh`;
+    if (!eqNum(oldM.tong_phat_kwh, newM.tong_phat_kwh)) {
+      diffs.push(`Tổng phát cũ: ${fmt(oldM.tong_phat_kwh)}, mới: ${fmt(newM.tong_phat_kwh)}`);
+    }
+    if (!eqNum(oldM.ban_luoi_kwh, newM.ban_luoi_kwh)) {
+      diffs.push(`Bán lưới cũ: ${fmt(oldM.ban_luoi_kwh)}, mới: ${fmt(newM.ban_luoi_kwh)}`);
+    }
+    if (!eqNum(oldM.mua_luoi_kwh, newM.mua_luoi_kwh)) {
+      diffs.push(`Mua lưới cũ: ${fmt(oldM.mua_luoi_kwh)}, mới: ${fmt(newM.mua_luoi_kwh)}`);
+    }
+    if (!eqNum(oldM.giam_sat_ban_luoi_kwh, newM.giam_sat_ban_luoi_kwh)) {
+      diffs.push(
+        `IoT giám sát cũ: ${fmt(oldM.giam_sat_ban_luoi_kwh)}, mới: ${fmt(newM.giam_sat_ban_luoi_kwh)}`
+      );
+    }
+    return diffs.join('; ') || 'số liệu khác nhau';
+  };
+
   // Kiểm tra xung đột & chồng lấn toàn lô TRƯỚC khi ghi để đảm bảo tính nguyên tử (atomic)
   const actions: Array<
     | { kind: 'insert'; row: (typeof parsedRows)[number] }
@@ -478,7 +536,7 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
         continue;
       }
       res.status(400).json({
-        error: `Dòng ${row.lineNo} xung đột với dòng ${sameInBatch.row.lineNo} trong cùng tệp CSV: cùng khung giờ (${row.bat_dau}) nhưng số liệu khác nhau (Tổng phát ${sameInBatch.row.tong_phat_kwh ?? 'trống'} vs ${row.tong_phat_kwh ?? 'trống'} kWh).`,
+        error: `Dòng ${row.lineNo} xung đột với dòng ${sameInBatch.row.lineNo} trong cùng tệp CSV: cùng khung giờ (${row.bat_dau}) nhưng khác số liệu (${describeMetricDiffs(sameInBatch.row, row)}).`,
       });
       return;
     }
@@ -520,13 +578,13 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
         continue;
       }
 
-      // Nếu bản ghi đã tồn tại hợp lệ -> giống hệt thì bỏ qua trùng lặp, khác số liệu thì báo lỗi xung đột!
+      // Nếu bản ghi đã tồn tại hợp lệ -> giống hệt thì bỏ qua trùng lặp, khác số liệu thì báo đúng trường bị lệch!
       if (isSameMetrics(existingSlot, row)) {
         skippedDuplicates++;
         continue;
       }
       res.status(400).json({
-        error: `Dòng ${row.lineNo}: Khung giờ (${row.bat_dau}) đã có trong sổ cái (#${existingSlot.chain_index}) nhưng số liệu khác (Tổng phát cũ: ${existingSlot.tong_phat_kwh ?? '—'} kWh, mới: ${row.tong_phat_kwh ?? '—'} kWh). Hệ thống không tự ghi đè sổ cái.`,
+        error: `Dòng ${row.lineNo}: Khung giờ (${row.bat_dau}) đã có trong sổ cái (#${existingSlot.chain_index}) nhưng số liệu khác (${describeMetricDiffs(existingSlot, row)}). Hệ thống không tự ghi đè sổ cái.`,
       });
       return;
     }
@@ -632,6 +690,8 @@ apiRouter.post('/reconciliation/replace', async (req, res) => {
       ban_luoi_kwh: parsed.data.ban_luoi_kwh,
       mua_luoi_kwh: parsed.data.mua_luoi_kwh ?? null,
       giam_sat_ban_luoi_kwh: parsed.data.giam_sat_ban_luoi_kwh,
+      nguon_tong_phat: 'nhap_tay',
+      nguon_ban_luoi: 'nhap_tay',
       replacement_reason: parsed.data.replacement_reason,
       evidence_note: parsed.data.evidence_note,
     });
@@ -689,24 +749,31 @@ apiRouter.post('/reconciliation/monthly-bill', async (req, res) => {
   const schema = z.object({
     evn_ban_luoi_kwh: z.number().nonnegative(),
     evn_mua_luoi_kwh: z.number().nonnegative(),
-    ky_chot: z.string().min(2),
+    ky_chot: z.string().trim().min(2, 'Tên kỳ chốt không hợp lệ.'),
+    so_bien_ban_evn: z
+      .string()
+      .trim()
+      .min(4, 'Vui lòng nhập số hiệu biên bản hoặc tên tệp chốt chỉ số EVN (tối thiểu 4 ký tự).'),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Thông số biên bản điện lực không hợp lệ.' });
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Thông số biên bản điện lực không hợp lệ.',
+    });
     return;
   }
   await store.syncFromSupabase();
   const bill = await store.updateMonthlyBill(
     parsed.data.evn_ban_luoi_kwh,
     parsed.data.evn_mua_luoi_kwh,
-    parsed.data.ky_chot
+    parsed.data.ky_chot,
+    parsed.data.so_bien_ban_evn
   );
   await store.logAccess(
     actor.role,
     `${actor.full_name} (${actor.email})`,
     'update_monthly_bill',
-    `Đối chiếu EVN kỳ ${bill.ky_chot} (bán ${bill.evn_ban_luoi_kwh} / mua ${bill.evn_mua_luoi_kwh} kWh)`
+    `Đối chiếu EVN kỳ ${bill.ky_chot} · Biên bản ${bill.so_bien_ban_evn} (bán ${bill.evn_ban_luoi_kwh} / mua ${bill.evn_mua_luoi_kwh} kWh)`
   );
   res.json(bill);
 });
@@ -729,6 +796,7 @@ apiRouter.get('/ledger/verify', async (req, res) => {
 apiRouter.post('/ledger/simulate-tamper', async (req, res) => {
   const actor = requireAuth(req, res, ['quan_tri']);
   if (!actor) return;
+  if (!requireDemoEnabled(res)) return;
   const chainIndex = Number(req.body?.chain_index || 6);
   const delta = Number(req.body?.delta_kwh || 25);
   try {
@@ -744,6 +812,7 @@ apiRouter.post('/ledger/simulate-tamper', async (req, res) => {
 apiRouter.post('/ledger/restore-tamper', async (req, res) => {
   const actor = requireAuth(req, res, ['quan_tri']);
   if (!actor) return;
+  if (!requireDemoEnabled(res)) return;
   await store.syncFromSupabase();
   const restored = await store.restoreTamperedSimulation();
   const verification = verifyHashChain(store.getSnapshot().hourly_records);
@@ -773,20 +842,24 @@ apiRouter.post('/tests/anti-tamper-20-10-10', async (req, res) => {
   res.json(result);
 });
 
-// Hồ sơ I-REC & Scope 2: kiểm tra đủ 4 cổng điều kiện (4-Gate Lock)
+// Hồ sơ I-REC & Scope 2: tách riêng theo từng kỳ báo cáo (period=YYYY-MM) & kiểm tra đủ 4 cổng điều kiện
 apiRouter.get('/dossier', async (req, res) => {
   const actor = requireAuth(req, res);
   if (!actor) return;
   await store.syncFromSupabase();
   const snap = store.getSnapshot();
+  const periodYm = typeof req.query.period === 'string' && /^\d{4}-\d{2}$/.test(req.query.period)
+    ? req.query.period
+    : null;
 
   const irecOpts =
     actor.role === 'kiem_toan_vien'
-      ? { retiredIrecMwh: 0 }
+      ? { retiredIrecMwh: 0, periodYm }
       : {
           retiredIrecMwh: Number(req.query.retired_irec_mwh || 0),
           certCode: typeof req.query.irec_cert_code === 'string' ? req.query.irec_cert_code : '',
           proofNote: typeof req.query.irec_proof === 'string' ? req.query.irec_proof : '',
+          periodYm,
         };
 
   const dossier = buildDossierReport(
@@ -811,7 +884,7 @@ apiRouter.get('/dossier', async (req, res) => {
       actor.role,
       `${actor.full_name} (${actor.email})`,
       'export_dossier',
-      `Xuất hồ sơ (${req.query.format || 'json'})`
+      `Xuất hồ sơ kỳ ${dossier.selected_period_label} (${req.query.format || 'json'})`
     );
   }
   res.json(dossier);
@@ -820,6 +893,9 @@ apiRouter.get('/dossier', async (req, res) => {
 apiRouter.get('/dossier/export-csv', async (req, res) => {
   await store.syncFromSupabase();
   const auditToken = typeof req.query.audit_token === 'string' ? req.query.audit_token : '';
+  const periodYm = typeof req.query.period === 'string' && /^\d{4}-\d{2}$/.test(req.query.period)
+    ? req.query.period
+    : null;
   let actorRole = 'kiem_toan_vien';
   let actorName = 'Cổng kiểm toán chỉ đọc';
 
@@ -838,7 +914,7 @@ apiRouter.get('/dossier/export-csv', async (req, res) => {
   }
 
   const snap = store.getSnapshot();
-  const gateEval = evaluateReadinessGates(snap.hourly_records, snap.monthly_bill);
+  const gateEval = evaluateReadinessGates(snap.hourly_records, snap.monthly_bill, periodYm);
   if (!gateEval.all_passed) {
     res.status(409).json({
       error: gateEval.block_reason,
@@ -847,7 +923,7 @@ apiRouter.get('/dossier/export-csv', async (req, res) => {
     return;
   }
 
-  const effective = gateEval.effective;
+  const effective = gateEval.period_effective;
   const headers = [
     'ma_he',
     'bat_dau',
@@ -861,12 +937,16 @@ apiRouter.get('/dossier/export-csv', async (req, res) => {
     'nguon_ban_luoi',
     'muc_du_lieu',
     'trang_thai',
+    'tinh_vao_ho_so',
+    'nguon_xac_thuc',
     'lech_nguon_pct',
     'record_type',
     'record_hash',
   ];
-  const rows = effective.map((r) =>
-    [
+  const rows = effective.map((r) => {
+    const included = r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
+    const provenance = isManualReplacementRecord(r) ? 'nhap_tay_thay_the' : 'thiet_bi_tu_dong';
+    return [
       r.ma_he,
       r.bat_dau,
       r.ket_thuc,
@@ -879,22 +959,24 @@ apiRouter.get('/dossier/export-csv', async (req, res) => {
       r.nguon_ban_luoi,
       r.muc_du_lieu,
       r.trang_thai,
+      included ? 'CO' : 'KHONG',
+      provenance,
       r.lech_nguon_pct ?? '',
       r.record_type,
       r.record_hash,
-    ].join(',')
-  );
+    ].join(',');
+  });
   const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
   await store.logAccess(
     actorRole,
     actorName,
     'export_csv',
-    `Xuất bảng sản lượng theo giờ (${effective.length} dòng)`
+    `Xuất bảng sản lượng kỳ ${gateEval.selected_period} (${effective.length} dòng)`
   );
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="RECxchange_${snap.site.ma_he}_ho_so_dien_sach.csv"`
+    `attachment; filename="RECxchange_${snap.site.ma_he}_${gateEval.selected_period}_ho_so_dien_sach.csv"`
   );
   res.send(csv);
 });

@@ -275,11 +275,25 @@ export function getEffectiveHourlyRecords(records: HourlyRecord[]): HourlyRecord
   );
 }
 
+export function isManualReplacementRecord(r: HourlyRecord): boolean {
+  return (
+    (r.record_type === 'dieu_chinh' && Boolean(r.adjustment_reason?.startsWith('[Thay thế'))) ||
+    r.nguon_tong_phat === 'nhap_tay' ||
+    r.nguon_ban_luoi === 'nhap_tay'
+  );
+}
+
+export function formatYmLabel(ym: string): string {
+  const m = ym.match(/^(\d{4})-(\d{2})$/);
+  return m ? `${m[2]}/${m[1]}` : ym;
+}
+
 export function reconcileMonthlyBill(
   records: HourlyRecord[],
   evnExportKwh: number,
   evnImportKwh: number,
-  kyChot: string
+  kyChot: string,
+  soBienBanEvn = ''
 ): MonthlyBillSummary {
   const effective = getEffectiveHourlyRecords(records);
   const targetYm = extractPeriodYearMonth(kyChot);
@@ -296,14 +310,19 @@ export function reconcileMonthlyBill(
   const saiLechImportPct = round2(
     (Math.abs(systemImport - evnImportKwh) / Math.max(evnImportKwh, 1)) * 100
   );
-  const dat = saiLechExportPct < 2.0;
+  const cleanDocNo = soBienBanEvn.trim();
+  const hasDocNo = cleanDocNo.length >= 4;
+  const dat = saiLechExportPct < 2.0 && hasDocNo;
 
   const periodScopeNote = targetYm
     ? `Kỳ ${targetYm.slice(5)}/${targetYm.slice(0, 4)} (${periodRecords.length} bản ghi${otherPeriodCount > 0 ? `, tách riêng ${otherPeriodCount} bản ghi thuộc kỳ khác` : ''})`
     : `${periodRecords.length} bản ghi`;
 
+  const docPrefix = hasDocNo ? `[Biên bản EVN: ${cleanDocNo}] ` : '[Thiếu số hiệu biên bản EVN] ';
+
   return {
     ky_chot: kyChot,
+    so_bien_ban_evn: cleanDocNo,
     evn_ban_luoi_kwh: round3(evnExportKwh),
     evn_mua_luoi_kwh: round3(evnImportKwh),
     he_thong_ban_luoi_kwh: systemExport,
@@ -312,32 +331,61 @@ export function reconcileMonthlyBill(
     sai_lech_mua_luoi_pct: saiLechImportPct,
     dat_nguong_2pct: dat,
     ngay_cap_nhat: new Date().toISOString(),
-    ghi_chu: dat
-      ? `${periodScopeNote}: Khớp biên bản chốt chỉ số điện lực (sai lệch bán lưới ${fmtVi(saiLechExportPct, 2)}% < 2%; mua lưới ${fmtVi(saiLechImportPct, 2)}%).`
-      : `${periodScopeNote}: Cảnh báo sai lệch tổng bán lưới (${fmtVi(saiLechExportPct, 2)}%) vượt ngưỡng 2% so với biên bản điện lực — đang khóa xuất hồ sơ.`,
+    ghi_chu: !hasDocNo
+      ? `${docPrefix}${periodScopeNote}: Thiếu số hiệu / chứng từ biên bản chốt chỉ số EVN — đang khóa xuất hồ sơ.`
+      : dat
+        ? `${docPrefix}${periodScopeNote}: Khớp biên bản chốt chỉ số điện lực (sai lệch bán lưới ${fmtVi(saiLechExportPct, 2)}% < 2%; mua lưới ${fmtVi(saiLechImportPct, 2)}%).`
+        : `${docPrefix}${periodScopeNote}: Cảnh báo sai lệch tổng bán lưới (${fmtVi(saiLechExportPct, 2)}%) vượt ngưỡng 2% so với biên bản điện lực — đang khóa xuất hồ sơ.`,
   };
 }
 
 /**
  * CỔNG KIỂM TRA 4 ĐIỀU KIỆN BẮT BUỘC ĐỂ XUẤT HỒ SƠ (4-Gate Readiness Check):
  * 1. Chuỗi mã băm SHA-256 toàn vẹn
- * 2. Bước 4 đối chiếu biên bản EVN đạt < 2%
+ * 2. Bước 4 đối chiếu biên bản EVN đạt < 2% và có số hiệu biên bản cho đúng kỳ đang xuất
  * 3. Không có khung giờ lẻ hoặc chồng lấn thời gian
  * 4. Không có giờ bất thường vật lý chưa được thay thế
  */
 export function evaluateReadinessGates(
   records: HourlyRecord[],
-  monthlyBill: MonthlyBillSummary
+  monthlyBill: MonthlyBillSummary,
+  selectedPeriodYm?: string | null
 ): {
   all_passed: boolean;
   gates: ReadinessGate[];
   block_reason: string | null;
   chainCheck: ReturnType<typeof verifyHashChain>;
   effective: HourlyRecord[];
+  period_effective: HourlyRecord[];
+  selected_period: string;
+  available_periods: string[];
+  has_evn_bill_for_period: boolean;
 } {
   const chainCheck = verifyHashChain(records);
   const effective = getEffectiveHourlyRecords(records);
-  const slotCheck = checkHourSlotIntegrity(effective);
+
+  const periodSet = new Set<string>();
+  const billYm = extractPeriodYearMonth(monthlyBill.ky_chot);
+  if (billYm) periodSet.add(billYm);
+  for (const r of effective) {
+    const ym = extractVnYearMonth(r.bat_dau);
+    if (ym) periodSet.add(ym);
+  }
+  const available_periods = Array.from(periodSet).sort();
+  const selected_period =
+    selectedPeriodYm && periodSet.has(selectedPeriodYm)
+      ? selectedPeriodYm
+      : billYm || available_periods[0] || '2026-01';
+
+  const period_effective = effective.filter(
+    (r) => extractVnYearMonth(r.bat_dau) === selected_period
+  );
+  const has_evn_bill_for_period = Boolean(
+    billYm && billYm === selected_period && (monthlyBill.so_bien_ban_evn || '').trim().length >= 4
+  );
+  const evnGatePassed = has_evn_bill_for_period && monthlyBill.dat_nguong_2pct;
+
+  const slotCheck = checkHourSlotIntegrity(period_effective);
   const physicalAnomalies = effective.filter((r) => r.trang_thai === 'bat_thuong_vat_ly');
 
   const gates: ReadinessGate[] = [
@@ -351,18 +399,22 @@ export function evaluateReadinessGates(
     },
     {
       id: 'evn_bill_2pct',
-      label: 'Bước 4 · Đối chiếu biên bản EVN < 2%',
-      passed: monthlyBill.dat_nguong_2pct,
-      detail: monthlyBill.dat_nguong_2pct
-        ? `Sai lệch bán lưới ${fmtVi(monthlyBill.sai_lech_pct, 2)}% (< 2%)`
-        : `Sai lệch bán lưới ${fmtVi(monthlyBill.sai_lech_pct, 2)}% vượt ngưỡng 2% (${fmtVi(monthlyBill.he_thong_ban_luoi_kwh, 1)} vs ${fmtVi(monthlyBill.evn_ban_luoi_kwh, 1)} kWh)`,
+      label: `Bước 4 · Biên bản EVN kỳ ${formatYmLabel(selected_period)} (< 2%)`,
+      passed: evnGatePassed,
+      detail: !billYm || billYm !== selected_period
+        ? `Chưa có biên bản chốt chỉ số EVN cho kỳ ${formatYmLabel(selected_period)} (hiện chỉ có biên bản kỳ ${billYm ? formatYmLabel(billYm) : 'chưa khai báo'})`
+        : (monthlyBill.so_bien_ban_evn || '').trim().length < 4
+          ? `Thiếu số hiệu biên bản chốt chỉ số EVN cho kỳ ${formatYmLabel(selected_period)}`
+          : monthlyBill.dat_nguong_2pct
+            ? `Khớp biên bản ${monthlyBill.so_bien_ban_evn} · Sai lệch bán lưới ${fmtVi(monthlyBill.sai_lech_pct, 2)}% (< 2%)`
+            : `Sai lệch bán lưới ${fmtVi(monthlyBill.sai_lech_pct, 2)}% vượt ngưỡng 2% (${fmtVi(monthlyBill.he_thong_ban_luoi_kwh, 1)} vs ${fmtVi(monthlyBill.evn_ban_luoi_kwh, 1)} kWh)`,
     },
     {
       id: 'no_overlap_whole_hour',
       label: 'Mốc tròn giờ & Không chồng lấn',
       passed: slotCheck.valid,
       detail: slotCheck.valid
-        ? 'Mọi khung giờ đúng mốc tròn 1 giờ, không trùng lặp'
+        ? `Mọi khung giờ kỳ ${formatYmLabel(selected_period)} đúng mốc tròn 1 giờ, không trùng lặp`
         : slotCheck.issues[0],
     },
     {
@@ -372,7 +424,7 @@ export function evaluateReadinessGates(
       detail:
         physicalAnomalies.length === 0
           ? 'Không phát hiện khung giờ vi phạm giới hạn vật lý'
-          : `Còn ${physicalAnomalies.length} khung giờ bất thường vật lý chưa được nạp lại số đúng`,
+          : `Còn ${physicalAnomalies.length} khung giờ bất thường vật lý chưa được nạp bản thay thế`,
     },
   ];
 
@@ -380,15 +432,26 @@ export function evaluateReadinessGates(
   const all_passed = failed.length === 0;
   const block_reason = all_passed
     ? null
-    : `Hồ sơ đang bị khóa do chưa đạt ${failed.length}/4 điều kiện kiểm tra: ${failed.map((g) => `${g.label} (${g.detail})`).join('; ')}.`;
+    : `Hồ sơ kỳ ${formatYmLabel(selected_period)} đang bị khóa do chưa đạt ${failed.length}/4 điều kiện kiểm tra: ${failed.map((g) => `${g.label} (${g.detail})`).join('; ')}.`;
 
-  return { all_passed, gates, block_reason, chainCheck, effective };
+  return {
+    all_passed,
+    gates,
+    block_reason,
+    chainCheck,
+    effective,
+    period_effective,
+    selected_period,
+    available_periods,
+    has_evn_bill_for_period,
+  };
 }
 
 export interface RetiredIrecOptions {
   retiredIrecMwh?: number;
   certCode?: string;
   proofNote?: string;
+  periodYm?: string | null;
 }
 
 export function buildDossierReport(
@@ -399,18 +462,27 @@ export function buildDossierReport(
   irecOpts: RetiredIrecOptions = {},
   auditLinks: AuditLink[] = []
 ) {
-  const { all_passed, gates, block_reason, chainCheck, effective } = evaluateReadinessGates(
-    records,
-    monthlyBill
-  );
+  const {
+    all_passed,
+    gates,
+    block_reason,
+    chainCheck,
+    period_effective,
+    selected_period,
+    available_periods,
+    has_evn_bill_for_period,
+  } = evaluateReadinessGates(records, monthlyBill, irecOpts.periodYm);
 
   const exportBlocked = !all_passed;
   const chainValid = chainCheck.valid;
 
   const eligible = chainValid
-    ? effective.filter((r) => r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh')
+    ? period_effective.filter((r) => r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh')
     : [];
-  const flagged = effective.filter(
+  const manualEligible = eligible.filter((r) => isManualReplacementRecord(r));
+  const deviceEligible = eligible.filter((r) => !isManualReplacementRecord(r));
+
+  const flagged = period_effective.filter(
     (r) =>
       r.trang_thai === 'co_lech_nguon' ||
       r.trang_thai === 'thieu_du_lieu' ||
@@ -418,16 +490,22 @@ export function buildDossierReport(
   );
 
   const totalGenKwh = chainValid
-    ? round3(effective.reduce((s, r) => s + (r.tong_phat_kwh ?? 0), 0))
+    ? round3(period_effective.reduce((s, r) => s + (r.tong_phat_kwh ?? 0), 0))
     : 0;
   const totalExportKwh = chainValid
-    ? round3(effective.reduce((s, r) => s + (r.ban_luoi_kwh ?? 0), 0))
+    ? round3(period_effective.reduce((s, r) => s + (r.ban_luoi_kwh ?? 0), 0))
     : 0;
   const totalImportKwh = chainValid
-    ? round3(effective.reduce((s, r) => s + (r.mua_luoi_kwh ?? 0), 0))
+    ? round3(period_effective.reduce((s, r) => s + (r.mua_luoi_kwh ?? 0), 0))
     : 0;
   const eligibleSelfUseKwh = chainValid
     ? round3(eligible.reduce((s, r) => s + (r.tu_dung_kwh ?? 0), 0))
+    : 0;
+  const deviceSignedSelfUseKwh = chainValid
+    ? round3(deviceEligible.reduce((s, r) => s + (r.tu_dung_kwh ?? 0), 0))
+    : 0;
+  const manualReplacedSelfUseKwh = chainValid
+    ? round3(manualEligible.reduce((s, r) => s + (r.tu_dung_kwh ?? 0), 0))
     : 0;
   const excludedSelfUseKwh = chainValid
     ? round3(flagged.reduce((s, r) => s + (r.tu_dung_kwh ?? 0), 0))
@@ -436,7 +514,7 @@ export function buildDossierReport(
   const selfUseRatioPct =
     totalConsumptionKwh > 0 ? round2((eligibleSelfUseKwh / totalConsumptionKwh) * 100) : 0;
 
-  // === CHUẨN GHG PROTOCOL SCOPE 2 (CHỈ TÍNH TRÊN ĐIỆN MUA LƯỚI) ===
+  // === CHUẨN GHG PROTOCOL SCOPE 2 (CHỈ TÍNH TRÊN ĐIỆN MUA LƯỚI TRONG ĐÚNG KỲ BÁO CÁO) ===
   const factor = site.he_so_phat_thai_luoi;
   const purchasedGridMwh = round3(totalImportKwh / 1000);
   const requestedIrecMwh = Math.max(0, Number(irecOpts.retiredIrecMwh) || 0);
@@ -457,7 +535,7 @@ export function buildDossierReport(
   const onSiteSelfUseMwh = round3(eligibleSelfUseKwh / 1000);
   const referenceAvoidedGridTco2 = round3(onSiteSelfUseMwh * factor);
 
-  const hasMonthlyOnly = effective.some((r) => r.muc_du_lieu === 'thang');
+  const hasMonthlyOnly = period_effective.some((r) => r.muc_du_lieu === 'thang');
   const dataLevelLabel = hasMonthlyOnly
     ? 'Kết hợp theo giờ & mức tháng (không nội suy giờ)'
     : 'Đo trực tiếp theo giờ (1 giờ/bản ghi)';
@@ -465,13 +543,23 @@ export function buildDossierReport(
   const sortedAnchors = [...anchors].sort((a, b) => b.id - a.id);
   const latestAnchor = sortedAnchors.length > 0 ? sortedAnchors[0] : null;
   const activeAuditLink = auditLinks.find((l) => l.is_active) || null;
+  const periodLabel = formatYmLabel(selected_period);
+
+  const manualClause =
+    manualEligible.length > 0
+      ? ` (trong đó ${fmtVi(deviceSignedSelfUseKwh, 1)} kWh từ nguồn tự động và ${fmtVi(manualReplacedSelfUseKwh, 1)} kWh từ ${manualEligible.length} giờ nhập tay thay thế — không có chữ ký thiết bị)`
+      : '';
 
   const statementText = exportBlocked
     ? `KHÔNG HỢP LỆ — ${block_reason}`
-    : `Trong kỳ báo cáo, ${site.ten_nha_may} tự sản xuất và tiêu thụ tại chỗ ${fmtVi(eligibleSelfUseKwh, 1)} kWh (${fmtVi(onSiteSelfUseMwh, 3)} MWh) điện mặt trời áp mái, đáp ứng ${fmtVi(selfUseRatioPct, 1)}% tổng điện tiêu thụ nhà máy; đồng thời mua ${fmtVi(totalImportKwh, 1)} kWh (${fmtVi(purchasedGridMwh, 3)} MWh) điện từ lưới quốc gia (Scope 2 theo vị trí: ${fmtVi(locationBasedTco2, 3)} tCO₂; theo thị trường chính thức: ${fmtVi(officialMarketBasedTco2, 3)} tCO₂${officialRetiredIrecMwh > 0 ? `, đã khấu trừ ${fmtVi(officialRetiredIrecMwh, 3)} MWh I-REC mã ${certCode}` : ''}). Số liệu đo theo giờ, đối chiếu với công tơ đã kiểm định (${site.so_hieu_cong_to}).`;
+    : `Trong kỳ báo cáo ${periodLabel}, ${site.ten_nha_may} tự sản xuất và tiêu thụ tại chỗ ${fmtVi(eligibleSelfUseKwh, 1)} kWh (${fmtVi(onSiteSelfUseMwh, 3)} MWh)${manualClause} điện mặt trời áp mái, đáp ứng ${fmtVi(selfUseRatioPct, 1)}% tổng điện tiêu thụ nhà máy; đồng thời mua ${fmtVi(totalImportKwh, 1)} kWh (${fmtVi(purchasedGridMwh, 3)} MWh) điện từ lưới quốc gia (Scope 2 theo vị trí: ${fmtVi(locationBasedTco2, 3)} tCO₂; theo thị trường chính thức: ${fmtVi(officialMarketBasedTco2, 3)} tCO₂${officialRetiredIrecMwh > 0 ? `, đã khấu trừ ${fmtVi(officialRetiredIrecMwh, 3)} MWh I-REC mã ${certCode}` : ''}). Số liệu đo theo giờ, đối chiếu với công tơ đã kiểm định (${site.so_hieu_cong_to}) và biên bản EVN số ${monthlyBill.so_bien_ban_evn}.`;
 
   return {
     generated_at: new Date().toISOString(),
+    selected_period,
+    selected_period_label: periodLabel,
+    available_periods,
+    has_evn_bill_for_period,
     export_blocked: exportBlocked,
     block_reason,
     readiness_gates: gates,
@@ -480,7 +568,7 @@ export function buildDossierReport(
       muc_du_lieu: dataLevelLabel,
       muc_xac_minh: 'Chưa có bên thứ ba xác minh (sẵn sàng cho đơn vị đăng ký & kiểm toán viên kiểm tra)',
       nguyen_tac_chong_tinh_hai_lan:
-        'Chỉ đưa sản lượng tự dùng đã đối chiếu và vượt qua đủ 4 điều kiện kiểm tra vào hồ sơ. Toàn bộ phần bán lên lưới được tách riêng và loại khỏi hồ sơ.',
+        'Chỉ đưa sản lượng tự dùng thuộc đúng kỳ báo cáo đã đối chiếu và vượt qua đủ 4 điều kiện kiểm tra vào hồ sơ. Toàn bộ phần bán lên lưới và dữ liệu kỳ chưa có biên bản EVN được tách riêng.',
       tuyen_bo_de_xuat: statementText,
     },
     summary: {
@@ -488,12 +576,15 @@ export function buildDossierReport(
       tong_ban_luoi_kwh: totalExportKwh,
       tong_mua_luoi_kwh: totalImportKwh,
       tu_dung_du_dieu_kien_kwh: eligibleSelfUseKwh,
+      tu_dung_tu_thiet_bi_ky_so_kwh: deviceSignedSelfUseKwh,
+      tu_dung_nhap_tay_thay_the_kwh: manualReplacedSelfUseKwh,
+      so_gio_nhap_tay_thay_the: manualEligible.length,
       tu_dung_bi_loai_do_co_kwh: excludedSelfUseKwh,
       tong_tieu_thu_nha_may_kwh: totalConsumptionKwh,
       ty_le_dien_sach_tu_dung_pct: selfUseRatioPct,
       so_gio_hop_le: eligible.length,
       so_gio_bi_gan_co: flagged.length,
-      tong_so_gio: effective.length,
+      tong_so_gio: period_effective.length,
     },
     scope2: {
       he_so_phat_thai_luoi_tco2_mwh: factor,
@@ -510,11 +601,14 @@ export function buildDossierReport(
       market_based_tco2: marketBasedTco2,
       official_market_based_tco2: officialMarketBasedTco2,
       chu_thich:
-        'Theo GHG Protocol Scope 2 Guidance: cả hai phương pháp Theo vị trí và Theo thị trường chỉ tính trên phần điện mua từ lưới. Điện mặt trời tự phát tự dùng tại chỗ có phát thải Scope 2 bằng 0 và được trình bày tách riêng bên dưới.',
+        'Theo GHG Protocol Scope 2 Guidance: cả hai phương pháp Theo vị trí và Theo thị trường chỉ tính trên phần điện mua từ lưới trong kỳ báo cáo. Điện mặt trời tự phát tự dùng tại chỗ có phát thải Scope 2 bằng 0 và được trình bày tách riêng bên dưới.',
     },
     on_site_renewable: {
       tu_dung_hop_le_kwh: eligibleSelfUseKwh,
       tu_dung_hop_le_mwh: onSiteSelfUseMwh,
+      tu_dung_tu_thiet_bi_kwh: deviceSignedSelfUseKwh,
+      tu_dung_nhap_tay_kwh: manualReplacedSelfUseKwh,
+      so_gio_nhap_tay: manualEligible.length,
       phat_thai_tai_cho_tco2: 0,
       tham_chieu_phat_thai_luoi_tranh_duoc_tco2: referenceAvoidedGridTco2,
       ghi_chu:
@@ -544,19 +638,24 @@ export function buildDossierReport(
       },
       {
         stt: 4,
-        giay_to: 'Mẫu yêu cầu chuẩn bị hồ sơ theo kỳ',
-        chu_ky: 'Mỗi kỳ (hàng quý)',
+        giay_to: `Mẫu yêu cầu chuẩn bị hồ sơ kỳ ${periodLabel}`,
+        chu_ky: 'Mỗi kỳ (hàng tháng / quý)',
         trang_thai: exportBlocked ? 'can_kiem_tra' : 'san_sang',
         chi_tiet: exportBlocked
           ? block_reason || 'Đang bị khóa vì chưa đạt đủ 4 điều kiện cổng kiểm tra.'
-          : `Sản lượng tự dùng đã đối chiếu đủ điều kiện: ${fmtVi(eligibleSelfUseKwh, 1)} kWh (loại trừ ${flagged.length} giờ bị gắn cờ chưa giải trình).`,
+          : `Sản lượng tự dùng kỳ ${periodLabel} đủ điều kiện: ${fmtVi(eligibleSelfUseKwh, 1)} kWh (tự động: ${fmtVi(deviceSignedSelfUseKwh, 1)} kWh; nhập tay thay thế: ${fmtVi(manualReplacedSelfUseKwh, 1)} kWh; loại trừ ${flagged.length} giờ bị gắn cờ).`,
       },
       {
         stt: 5,
         giay_to: 'Bằng chứng sản lượng, Biên bản EVN & Chuỗi mã băm',
         chu_ky: 'Mỗi kỳ',
-        trang_thai: chainValid && monthlyBill.dat_nguong_2pct ? 'san_sang' : 'can_kiem_tra',
-        chi_tiet: `Chuỗi SHA-256 ${chainValid ? 'ĐẠT TOÀN VẸN' : `LỖI (#${chainCheck.broken_indices.join(', #')})`} · Biên bản EVN lệch ${fmtVi(monthlyBill.sai_lech_pct, 2)}% (${monthlyBill.dat_nguong_2pct ? '< 2% ĐẠT' : 'VƯỢT 2% KHÓA'}) · Head: ${chainCheck.head_hash?.slice(0, 16) ?? 'N/A'}…`,
+        trang_thai:
+          chainValid && has_evn_bill_for_period && monthlyBill.dat_nguong_2pct
+            ? 'san_sang'
+            : 'can_kiem_tra',
+        chi_tiet: !has_evn_bill_for_period
+          ? `Chuỗi SHA-256 ${chainValid ? 'ĐẠT TOÀN VẸN' : 'LỖI'} · Chưa có biên bản EVN cho kỳ ${periodLabel} (ĐANG KHÓA).`
+          : `Chuỗi SHA-256 ${chainValid ? 'ĐẠT TOÀN VẸN' : `LỖI (#${chainCheck.broken_indices.join(', #')})`} · Biên bản EVN ${monthlyBill.so_bien_ban_evn} lệch ${fmtVi(monthlyBill.sai_lech_pct, 2)}% (${monthlyBill.dat_nguong_2pct ? '< 2% ĐẠT' : 'VƯỢT 2% KHÓA'}) · Head: ${chainCheck.head_hash?.slice(0, 16) ?? 'N/A'}…`,
       },
       {
         stt: 6,
@@ -576,7 +675,7 @@ export function buildDossierReport(
       latest_anchor: latestAnchor,
       audit_link_token: activeAuditLink?.token || null,
     },
-    hourly_records: effective,
+    hourly_records: period_effective,
   };
 }
 

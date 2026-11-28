@@ -38,12 +38,32 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   streamUrl: `${API}/stream`,
 
-  getExportCsvUrl: (auditToken?: string) => {
-    if (auditToken) {
-      return `${API}/dossier/export-csv?audit_token=${encodeURIComponent(auditToken)}`;
+  downloadCsv: async (period?: string, auditToken?: string) => {
+    const params = new URLSearchParams();
+    if (period) params.set('period', period);
+    if (auditToken) params.set('audit_token', auditToken);
+    const qs = params.toString();
+    const token = auditToken ? null : getAuthToken();
+    const res = await fetch(`${API}/dossier/export-csv${qs ? `?${qs}` : ''}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      let msg = `Không thể tải CSV (${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.error) msg = body.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
     }
-    const token = getAuthToken();
-    return `${API}/dossier/export-csv${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `RECxchange_BD-001_${period || 'ho_so'}_dien_sach.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   },
 
   getDashboard: () => request<DashboardPayload>('/dashboard'),
@@ -53,9 +73,11 @@ export const api = {
     format = 'json',
     retiredIrecMwh = 0,
     irecCertCode = '',
-    irecProof = ''
+    irecProof = '',
+    period?: string
   ) => {
     const params = new URLSearchParams();
+    if (period) params.set('period', period);
     if (logExport) {
       params.set('log_export', 'true');
       params.set('format', format);
@@ -131,11 +153,12 @@ export const api = {
   updateMonthlyBill: (
     evn_ban_luoi_kwh: number,
     evn_mua_luoi_kwh: number,
-    ky_chot: string
+    ky_chot: string,
+    so_bien_ban_evn: string
   ) =>
     request<MonthlyBillSummary>('/reconciliation/monthly-bill', {
       method: 'POST',
-      body: JSON.stringify({ evn_ban_luoi_kwh, evn_mua_luoi_kwh, ky_chot }),
+      body: JSON.stringify({ evn_ban_luoi_kwh, evn_mua_luoi_kwh, ky_chot, so_bien_ban_evn }),
     }),
 
   verifyChain: () => request<ChainVerificationResult>('/ledger/verify'),
