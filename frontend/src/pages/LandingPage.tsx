@@ -102,28 +102,27 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
               </div>
             </button>
 
-            <nav className="hidden lg:flex items-center gap-6 text-[13px] font-medium text-[#22341D]">
-              <a
-                href="#architecture"
-                onClick={(e) => handleNavClick(e, 'architecture')}
-                className="hover:text-[#2A581B] transition-colors"
-              >
-                {t('4 lớp kiểm soát', '4 Control Layers')}
-              </a>
-              <a
-                href="#audiences"
-                onClick={(e) => handleNavClick(e, 'audiences')}
-                className="hover:text-[#2A581B] transition-colors"
-              >
-                {t('4 vai trò', '4 Roles')}
-              </a>
-              <a
-                href="#principles"
-                onClick={(e) => handleNavClick(e, 'principles')}
-                className="hover:text-[#2A581B] transition-colors"
-              >
-                {t('Phạm vi', 'Scope')}
-              </a>
+            <nav className="hidden lg:flex items-center gap-6 h-full text-[13px] font-medium text-[#22341D]">
+              {[
+                { id: 'architecture', label: t('4 lớp kiểm soát', '4 Control Layers') },
+                { id: 'audiences', label: t('4 vai trò', '4 Roles') },
+                { id: 'principles', label: t('Phạm vi', 'Scope') },
+              ].map((item) => (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  onClick={(e) => handleNavClick(e, item.id)}
+                  className="group relative h-full inline-flex items-center px-1 hover:text-[#2A581B] transition-colors"
+                >
+                  <span>{item.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 h-[2.5px] rounded-full bg-[#7AB842] transition-all duration-200 ease-out origin-center scale-x-0 opacity-0 group-hover:scale-x-100 group-hover:opacity-100 ${
+                      isScrolled ? 'bottom-[3px]' : 'bottom-0'
+                    }`}
+                  />
+                </a>
+              ))}
             </nav>
 
             <div className="flex items-center gap-2 shrink-0">
