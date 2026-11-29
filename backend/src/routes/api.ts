@@ -1268,6 +1268,55 @@ apiRouter.post('/audit/:token/issues', async (req, res) => {
   res.status(201).json(report);
 });
 
+// Kiểm toán viên trên đường dẫn chỉ đọc trả lời tiếp trong cùng câu hỏi kiểm toán của đường dẫn đó
+apiRouter.post('/audit/:token/issues/:id/reply', async (req, res) => {
+  await store.syncFromSupabase();
+  const link = store.getAuditLink(req.params.token);
+  if (!link) {
+    res.status(404).json({ error: 'Đường dẫn kiểm toán không tồn tại hoặc đã hết hạn.' });
+    return;
+  }
+  const issueId = Number(req.params.id);
+  if (!Number.isInteger(issueId) || issueId <= 0) {
+    res.status(400).json({ error: 'Mã câu hỏi không hợp lệ.' });
+    return;
+  }
+  const existing = store
+    .getIssueReports()
+    .find((i) => i.id === issueId && i.audit_link_token === link.token);
+  if (!existing) {
+    res.status(404).json({ error: 'Không tìm thấy câu hỏi kiểm toán trên đường dẫn này.' });
+    return;
+  }
+  const schema = z.object({
+    body: z.string().trim().min(2, 'Nội dung phản hồi cần tối thiểu 2 ký tự.').max(1500),
+    author_name: z.string().trim().max(120).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Nội dung phản hồi chưa hợp lệ.' });
+    return;
+  }
+  const authorName =
+    parsed.data.author_name?.trim() || existing.reporter_name || `Kiểm toán viên – ${link.label}`;
+  try {
+    const updated = await store.appendIssueComment(
+      issueId,
+      { role: 'audit_link', name: authorName },
+      parsed.data.body
+    );
+    await store.logAccess(
+      'kiem_toan_vien',
+      authorName,
+      'audit_reply_issue',
+      `#${updated.id}: ${parsed.data.body.slice(0, 60)}`
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : 'Không tìm thấy câu hỏi.' });
+  }
+});
+
 // Reset dữ liệu mẫu: CHỈ Quản trị & chỉ bật khi ENABLE_DEMO_RESET !== 'false' (có ghi nhật ký thao tác!)
 apiRouter.post('/admin/reset', async (req, res) => {
   const actor = requireAuth(req, res, ['quan_tri']);

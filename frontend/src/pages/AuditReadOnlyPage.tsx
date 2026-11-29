@@ -10,6 +10,7 @@ import {
   MessageSquare,
   MessageSquarePlus,
   RefreshCw,
+  Send,
   ShieldAlert,
   ShieldCheck,
   XCircle,
@@ -65,6 +66,9 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
   const [notice, setNotice] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportPrefill, setReportPrefill] = useState<IssueReportPrefill | null>(null);
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const [replyBusyId, setReplyBusyId] = useState<number | null>(null);
+  const [expandedReplyIds, setExpandedReplyIds] = useState<Record<number, boolean>>({});
 
   const showToast = useCallback((msg: string, tone: 'ok' | 'err' = 'ok') => {
     setNotice({ msg, tone });
@@ -119,6 +123,43 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
   function openReport(prefill?: IssueReportPrefill) {
     setReportPrefill(prefill || null);
     setReportOpen(true);
+  }
+
+  async function handleAuditReply(item: IssueReport) {
+    const body = (replyDrafts[item.id] ?? '').trim();
+    if (body.length < 2) {
+      showToast(t('Nhập nội dung trả lời (tối thiểu 2 ký tự).', 'Enter a reply (min 2 chars).'), 'err');
+      return;
+    }
+    setReplyBusyId(item.id);
+    try {
+      const updated = await api.replyAuditIssue(token, item.id, body);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              audit_issues: (prev.audit_issues || []).map((i) =>
+                i.id === updated.id ? updated : i
+              ),
+            }
+          : prev
+      );
+      setReplyDrafts((prev) => ({ ...prev, [item.id]: '' }));
+      setExpandedReplyIds((prev) => ({ ...prev, [item.id]: false }));
+      showToast(
+        t(
+          `Đã gửi trả lời tiếp cho câu hỏi #${item.id}.`,
+          `Follow-up reply posted on question #${item.id}.`
+        )
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : t('Lỗi gửi phản hồi', 'Reply failed'),
+        'err'
+      );
+    } finally {
+      setReplyBusyId(null);
+    }
   }
 
   function statusBadge(st: IssueStatus) {
@@ -509,7 +550,9 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                     <div className="text-[11.5px] text-[#556250]">
                       {t('Người gửi:', 'Submitted by:')}{' '}
                       <strong className="text-[#1D251A]">{item.reporter_name}</strong>
-                      {item.reporter_email && !item.reporter_email.startsWith('audit-link:')
+                      {item.reporter_email &&
+                      !item.reporter_email.startsWith('audit-link:') &&
+                      !item.reporter_name.includes(item.reporter_email)
                         ? ` (${item.reporter_email})`
                         : ''}
                     </div>
@@ -526,7 +569,9 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                             className={`rounded-[4px] px-3 py-2 text-[12px] border ${
                               c.author_role === 'quan_tri'
                                 ? 'bg-[#EEF4E4] border-[#B8D496] text-[#1D3E12]'
-                                : 'bg-white border-[#CFDABC] text-[#1D251A]'
+                                : c.author_role === 'audit_link'
+                                  ? 'bg-[#FEFBF2] border-[#E5C17A] text-[#453107]'
+                                  : 'bg-white border-[#CFDABC] text-[#1D251A]'
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
@@ -539,7 +584,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                                 {formatDateTimeVn(c.created_at)}
                               </span>
                             </div>
-                            <p className="mt-1 leading-relaxed">{c.body}</p>
+                            <p className="mt-1 leading-relaxed whitespace-pre-wrap">{c.body}</p>
                           </div>
                         ))}
                       </div>
@@ -549,6 +594,51 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
                           'Đang chờ Quản trị / Nhà máy phản hồi. Bấm "Cập nhật phản hồi" hoặc tải lại trang để kiểm tra.',
                           'Awaiting Admin / Factory response. Click "Refresh responses" or reload to check.'
                         )}
+                      </div>
+                    )}
+
+                    {item.status !== 'da_xong' || expandedReplyIds[item.id] ? (
+                      <div className="pt-2 border-t border-[#E5ECD9] flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={replyDrafts[item.id] ?? ''}
+                          onChange={(e) =>
+                            setReplyDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey && replyBusyId !== item.id) {
+                              e.preventDefault();
+                              void handleAuditReply(item);
+                            }
+                          }}
+                          placeholder={t(
+                            'Trả lời tiếp hoặc hỏi thêm trong câu hỏi này...',
+                            'Reply or ask a follow-up in this thread...'
+                          )}
+                          className="flex-1 px-3 py-1.5 text-[12px] bg-white border border-[#CFDABC] rounded-[4px]"
+                        />
+                        <button
+                          type="button"
+                          disabled={replyBusyId === item.id}
+                          onClick={() => void handleAuditReply(item)}
+                          className="px-3.5 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {t('Trả lời tiếp', 'Send reply')}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedReplyIds((prev) => ({ ...prev, [item.id]: true }))
+                          }
+                          className="text-[11.5px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          {t('Trả lời tiếp trong câu hỏi này', 'Add follow-up reply')}
+                        </button>
                       </div>
                     )}
                   </div>
@@ -670,6 +760,14 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
         auditToken={token}
         onClose={() => setReportOpen(false)}
         onSubmitted={(rep) => {
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  audit_issues: [rep, ...(prev.audit_issues || []).filter((i) => i.id !== rep.id)],
+                }
+              : prev
+          );
           void loadAudit(false);
           showToast(
             t(

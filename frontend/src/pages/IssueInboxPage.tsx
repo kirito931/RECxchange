@@ -29,6 +29,7 @@ interface IssueInboxPageProps {
   role: UserRole;
   focusedIssueId?: number | null;
   onClearFocus?: () => void;
+  onIssueMutated?: (updated: IssueReport) => void;
   onNavigate: (tab: NavTab) => void;
   onRefresh: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
@@ -40,6 +41,7 @@ export function IssueInboxPage({
   role,
   focusedIssueId,
   onClearFocus,
+  onIssueMutated,
   onNavigate,
   onRefresh,
   onNotify,
@@ -144,9 +146,15 @@ export function IssueInboxPage({
     const draftReply = (replyDrafts[item.id] ?? '').trim();
     setBusyId(item.id);
     try {
-      await api.updateIssue(item.id, {
+      const updated = await api.updateIssue(item.id, {
         status: nextStatus,
         ...(draftReply ? { admin_reply: draftReply } : {}),
+      });
+      onIssueMutated?.(updated);
+      setStatusDrafts((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
       });
       setReplyDrafts((prev) => ({ ...prev, [item.id]: '' }));
       onClearFocus?.();
@@ -170,7 +178,8 @@ export function IssueInboxPage({
     }
     setBusyId(item.id);
     try {
-      await api.replyIssue(item.id, body);
+      const updated = await api.replyIssue(item.id, body);
+      onIssueMutated?.(updated);
       setFollowUpDrafts((prev) => ({ ...prev, [item.id]: '' }));
       onRefresh();
       onNotify(t(`Đã gửi phản hồi cho mục #${item.id}.`, `Reply posted on #${item.id}.`));
@@ -454,6 +463,12 @@ export function IssueInboxPage({
                           onChange={(e) =>
                             setFollowUpDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
                           }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey && busyId !== item.id) {
+                              e.preventDefault();
+                              void handleSendFollowUp(item);
+                            }
+                          }}
                           placeholder={t(
                             'Trả lời thêm / bổ sung chứng từ cho Quản trị hoặc Kiểm toán...',
                             'Add follow-up note or evidence reference...'

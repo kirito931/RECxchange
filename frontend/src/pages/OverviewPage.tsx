@@ -192,6 +192,13 @@ export function OverviewPage({
       (i.reporter_role === 'audit_link' || i.reporter_role === 'kiem_toan_vien') &&
       i.status !== 'da_xong'
   );
+  const auditorQuestionRefs = Array.from(
+    new Set(
+      openAuditorQuestions
+        .map((q) => q.ref_label?.trim())
+        .filter((x): x is string => Boolean(x))
+    )
+  );
   const repliedIssues = visibleIssues.filter(
     (i) => Boolean(i.admin_reply) || (i.comments && i.comments.length > 0)
   );
@@ -264,8 +271,12 @@ export function OverviewPage({
                       `Kiểm toán viên vừa gửi ${openAuditorQuestions.length} câu hỏi về số liệu cơ sở này.`,
                       `Auditor submitted ${openAuditorQuestions.length} question(s) about this site.`
                     )}
-                  </strong>{' '}
-                  {openAuditorQuestions[0].ref_label ? `(${openAuditorQuestions[0].ref_label})` : ''}
+                  </strong>
+                  {auditorQuestionRefs.length > 0 && (
+                    <span className="ml-1.5 font-mono text-[11.5px] text-[#8A5004]">
+                      ({auditorQuestionRefs.join(' · ')})
+                    </span>
+                  )}
                 </span>
               ) : (
                 <span>

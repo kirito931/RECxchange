@@ -272,4 +272,26 @@ export const api = {
     }
     return res.json() as Promise<IssueReport>;
   },
+
+  replyAuditIssue: async (token: string, id: number, body: string, authorName?: string) => {
+    const res = await fetch(`${API}/audit/${encodeURIComponent(token)}/issues/${id}/reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        body,
+        ...(authorName?.trim() ? { author_name: authorName.trim() } : {}),
+      }),
+    });
+    if (!res.ok) {
+      let msg = `Lỗi gửi phản hồi (${res.status})`;
+      try {
+        const errBody = await res.json();
+        if (errBody?.error) msg = errBody.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<IssueReport>;
+  },
 };

@@ -389,13 +389,20 @@ test('Bảo mật API v3.1: chặn email lạ leo quyền quan_tri, khóa device
     });
     assert.equal(badAuditIssue.status, 404);
 
-    // 6. POST /issues/1/reply không token -> 401
+    // 6. POST /issues/1/reply không token -> 401; POST /audit/:badToken/issues/1/reply -> 404
     const unauthReply = await fetch(`${baseUrl}/issues/1/reply`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ body: 'Unauthenticated reply test' }),
     });
     assert.equal(unauthReply.status, 401);
+
+    const badAuditReply = await fetch(`${baseUrl}/audit/nonexistent-token-xyz/issues/1/reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: 'Bad audit link reply test' }),
+    });
+    assert.equal(badAuditReply.status, 404);
 
     // 7. Hộp thư vấn đề (in-memory): xếp mức Cao lên trên mức Trung bình & trạng thái chưa xong lên trên Đã xong
     const prevIssues = [...(snap.issue_reports || [])];

@@ -20,6 +20,7 @@ import { TamperLogPage } from './pages/TamperLogPage';
 import type {
   AuthSession,
   DashboardPayload,
+  IssueReport,
   IssueReportPrefill,
   NavTab,
   UserRole,
@@ -186,6 +187,33 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   const handleOpenIssue = useCallback((id: number) => {
     setFocusedIssueId(id);
     setActiveTab('inbox');
+  }, []);
+
+  const handleIssueMutated = useCallback((updated: IssueReport) => {
+    setDashboard((prev) => {
+      if (!prev) return prev;
+      const existing = prev.issue_reports || [];
+      const hasItem = existing.some((i) => i.id === updated.id);
+      const nextList = hasItem
+        ? existing.map((i) => (i.id === updated.id ? updated : i))
+        : [updated, ...existing];
+      const sevRank = { cao: 0, trung_binh: 1, thap: 2 };
+      const stRank = { moi: 0, dang_xu_ly: 1, da_xong: 2 };
+      const sorted = [...nextList].sort((a, b) => {
+        const openDiff = Number(a.status === 'da_xong') - Number(b.status === 'da_xong');
+        if (openDiff !== 0) return openDiff;
+        const sevDiff = (sevRank[a.severity] ?? 1) - (sevRank[b.severity] ?? 1);
+        if (sevDiff !== 0) return sevDiff;
+        const stDiff = (stRank[a.status] ?? 0) - (stRank[b.status] ?? 0);
+        if (stDiff !== 0) return stDiff;
+        return b.id - a.id;
+      });
+      return {
+        ...prev,
+        issue_reports: sorted,
+        open_issues_count: sorted.filter((i) => i.status !== 'da_xong').length,
+      };
+    });
   }, []);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
@@ -420,6 +448,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
                   role={role}
                   focusedIssueId={focusedIssueId}
                   onClearFocus={() => setFocusedIssueId(null)}
+                  onIssueMutated={handleIssueMutated}
                   onNavigate={setActiveTab}
                   onRefresh={() => void fetchDashboard()}
                   onNotify={notify}
@@ -503,6 +532,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
         prefill={issuePrefill}
         onClose={() => setIssueModalOpen(false)}
         onSubmitted={(rep) => {
+          handleIssueMutated(rep);
           void fetchDashboard();
           notify(
             t(
