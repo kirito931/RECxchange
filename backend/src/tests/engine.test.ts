@@ -404,14 +404,30 @@ test('Bảo mật API v3.1: chặn email lạ leo quyền quan_tri, khóa device
     });
     assert.equal(badAuditReply.status, 404);
 
-    // 7. Hộp thư vấn đề (in-memory): xếp mức Cao lên trên mức Trung bình & trạng thái chưa xong lên trên Đã xong
+    // 7. Chống IDOR trên /issues/:id/reply + thông báo Zod tiếng Việt + kiểm tra email & rate limit cổng kiểm toán
     const prevIssues = [...(snap.issue_reports || [])];
+    const prevLogs = [...(snap.access_audit_logs || [])];
+    const prevLinks = [...(snap.audit_links || [])];
+    const registrantToken = issueSessionToken({
+      email: DEMO_USERS.don_vi_dang_ky.email,
+      full_name: DEMO_USERS.don_vi_dang_ky.full_name,
+      organization: DEMO_USERS.don_vi_dang_ky.organization,
+      role: 'don_vi_dang_ky',
+      auth_mode: 'demo',
+    });
+    const adminToken = issueSessionToken({
+      email: DEMO_USERS.quan_tri.email,
+      full_name: DEMO_USERS.quan_tri.full_name,
+      organization: DEMO_USERS.quan_tri.organization,
+      role: 'quan_tri',
+      auth_mode: 'demo',
+    });
     const nowIso = new Date().toISOString();
     const baseIssue = {
       created_at: nowIso,
       updated_at: nowIso,
-      reporter_email: 'factory@demo.vn',
-      reporter_name: 'Nhà máy',
+      reporter_email: DEMO_USERS.nha_may.email,
+      reporter_name: 'Nhà máy mẫu A',
       reporter_role: 'nha_may' as const,
       site_id: 'BD-001',
       ref_type: 'general' as const,
@@ -424,19 +440,150 @@ test('Bảo mật API v3.1: chặn email lạ leo quyền quan_tri, khóa device
     };
     snap.issue_reports = [
       ...prevIssues,
-      { ...baseIssue, id: 9901, category: 'so_lieu', severity: 'trung_binh', description: 'Medium issue test', status: 'moi' },
+      { ...baseIssue, id: 9901, category: 'so_lieu', severity: 'trung_binh', description: 'Private factory issue', status: 'moi' },
       { ...baseIssue, id: 9902, category: 'thiet_bi', severity: 'cao', description: 'High severity issue test', status: 'moi' },
       { ...baseIssue, id: 9903, category: 'ho_so', severity: 'cao', description: 'Resolved high issue test', status: 'da_xong' },
+      {
+        ...baseIssue,
+        id: 9904,
+        reporter_email: DEMO_USERS.don_vi_dang_ky.email,
+        reporter_name: 'Đơn vị ĐK',
+        reporter_role: 'don_vi_dang_ky',
+        category: 'ho_so',
+        severity: 'trung_binh',
+        description: 'Private registrant issue',
+        status: 'moi',
+      },
     ];
+    const tempAuditToken = 'audit-unit-test-v37';
+    snap.audit_links.push({
+      token: tempAuditToken,
+      ma_he: snap.site.ma_he,
+      label: 'Unit Test Link',
+      created_by: 'test',
+      expires_at: '2099-01-01T00:00:00.000Z',
+      is_active: true,
+      created_at: nowIso,
+    });
     try {
+      // 7a. Xếp ưu tiên mức Cao lên trên Trung bình, chưa xong lên trên Đã xong
       const sortedIssues = store.getIssueReports();
       const highIdx = sortedIssues.findIndex((i) => i.id === 9902);
       const medIdx = sortedIssues.findIndex((i) => i.id === 9901);
       const doneIdx = sortedIssues.findIndex((i) => i.id === 9903);
       assert.equal(highIdx >= 0 && medIdx >= 0 && highIdx < medIdx, true);
       assert.equal(medIdx < doneIdx, true);
+
+      // 7b. IDOR: Đơn vị ĐK KHÔNG được trả lời hoặc đọc báo cáo riêng của Nhà máy (#9901)
+      const regReplyFactory = await fetch(`${baseUrl}/issues/9901/reply`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${registrantToken}`,
+        },
+        body: JSON.stringify({ body: 'Attempt IDOR reply' }),
+      });
+      assert.equal(regReplyFactory.status, 404);
+      const regReplyText = await regReplyFactory.text();
+      assert.equal(regReplyText.includes('Private factory issue'), false);
+
+      // 7c. IDOR: Nhà máy KHÔNG được trả lời hoặc đọc báo cáo riêng của Đơn vị ĐK (#9904)
+      const facReplyReg = await fetch(`${baseUrl}/issues/9904/reply`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${factoryToken}`,
+        },
+        body: JSON.stringify({ body: 'Attempt IDOR reply' }),
+      });
+      assert.equal(facReplyReg.status, 404);
+      const facReplyText = await facReplyReg.text();
+      assert.equal(facReplyText.includes('Private registrant issue'), false);
+
+      // 7d. Quản trị vẫn trả lời hợp lệ vào #9901
+      const adminReplyOk = await fetch(`${baseUrl}/issues/9901/reply`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ body: 'Admin verified reading.' }),
+      });
+      assert.equal(adminReplyOk.status, 200);
+
+      // 7e. Thông báo lỗi Zod hoàn toàn bằng tiếng Việt (không lộ "Invalid enum value" hay "String must contain")
+      const badEnumRes = await fetch(`${baseUrl}/issues`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${factoryToken}`,
+        },
+        body: JSON.stringify({ category: 'wrong_cat', severity: 'cao', description: 'Valid desc 123' }),
+      });
+      assert.equal(badEnumRes.status, 400);
+      const badEnumJson = (await badEnumRes.json()) as { error: string };
+      assert.equal(badEnumJson.error.includes('Invalid enum'), false);
+
+      const longDescRes = await fetch(`${baseUrl}/issues`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${factoryToken}`,
+        },
+        body: JSON.stringify({ category: 'so_lieu', severity: 'cao', description: 'a'.repeat(1600) }),
+      });
+      assert.equal(longDescRes.status, 400);
+      const longDescJson = (await longDescRes.json()) as { error: string };
+      assert.equal(longDescJson.error.includes('String must contain'), false);
+
+      // 7f. Cổng kiểm toán: chặn email sai định dạng (400), nhận bí danh name/email (201), và rate-limit ở lượt thứ 6 (429)
+      const badEmailRes = await fetch(`${baseUrl}/audit/${tempAuditToken}/issues`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'ho_so',
+          severity: 'trung_binh',
+          description: 'Checking email format',
+          email: 'not-an-email',
+        }),
+      });
+      assert.equal(badEmailRes.status, 400);
+
+      const aliasOk = await fetch(`${baseUrl}/audit/${tempAuditToken}/issues`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'ho_so',
+          severity: 'trung_binh',
+          description: 'Audit check with aliases',
+          name: 'Minh Audit',
+          email: 'minh@audit.vn',
+        }),
+      });
+      assert.equal(aliasOk.status, 201);
+      const aliasJson = (await aliasOk.json()) as { reporter_name: string };
+      assert.equal(aliasJson.reporter_name.includes('Minh Audit'), true);
+      assert.equal(aliasJson.reporter_name.includes('minh@audit.vn'), true);
+
+      // Gửi thêm 4 lần hợp lệ (tổng 5 trong 30s) -> lần thứ 6 phải bị chặn 429
+      const burstStatuses: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const r = await fetch(`${baseUrl}/audit/${tempAuditToken}/issues`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            category: 'ho_so',
+            severity: 'thap',
+            description: `Burst spam test #${i + 2}`,
+          }),
+        });
+        burstStatuses.push(r.status);
+      }
+      assert.equal(burstStatuses[burstStatuses.length - 1], 429);
     } finally {
       snap.issue_reports = prevIssues;
+      snap.access_audit_logs = prevLogs;
+      snap.audit_links = prevLinks;
     }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

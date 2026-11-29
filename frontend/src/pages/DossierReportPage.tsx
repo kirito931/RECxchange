@@ -707,19 +707,42 @@ export function DossierReportPage({
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="border border-[#B8D496] bg-[#EEF4E4] rounded-[4px] p-4">
-            <div className="text-[11.5px] uppercase font-semibold text-[#2A581B]">
+          <div
+            className={`border rounded-[4px] p-4 ${
+              dashboard.chain_integrity.valid
+                ? 'border-[#B8D496] bg-[#EEF4E4]'
+                : 'border-[#E4A19C] bg-[#FDF0EF]'
+            }`}
+          >
+            <div
+              className={`text-[11.5px] uppercase font-semibold ${
+                dashboard.chain_integrity.valid ? 'text-[#2A581B]' : 'text-[#A8271E]'
+              }`}
+            >
               {t('Điện mặt trời tự dùng hợp lệ', 'Eligible on-site self-use')}
             </div>
-            <div className="mt-1.5 text-[24px] font-bold text-[#2A581B] tabular-nums">
+            <div
+              className={`mt-1.5 text-[24px] font-bold tabular-nums ${
+                dashboard.chain_integrity.valid ? 'text-[#2A581B]' : 'text-[#A8271E]'
+              }`}
+            >
               {formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1, lang)}{' '}
               <span className="text-[13px] font-medium">kWh</span>
             </div>
-            <p className="mt-1 text-[11.5px] text-[#32452A] tabular-nums">
-              {formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3, lang)} MWh ·{' '}
-              <strong>{formatNum(dossier.summary.ty_le_dien_sach_tu_dung_pct, 1, lang)}%</strong>{' '}
-              {t('tổng tiêu thụ nhà máy.', 'of total facility use.')}
-            </p>
+            {dashboard.chain_integrity.valid ? (
+              <p className="mt-1 text-[11.5px] text-[#32452A] tabular-nums">
+                {formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3, lang)} MWh ·{' '}
+                <strong>{formatNum(dossier.summary.ty_le_dien_sach_tu_dung_pct, 1, lang)}%</strong>{' '}
+                {t('tổng tiêu thụ nhà máy.', 'of total facility use.')}
+              </p>
+            ) : (
+              <p className="mt-1 text-[11.5px] text-[#A8271E] font-medium">
+                {t(
+                  'Tạm khóa về 0 kWh do chuỗi SHA-256 hỏng — khôi phục toàn vẹn chuỗi để tính lại.',
+                  'Temporarily locked at 0 kWh due to broken SHA-256 chain — restore integrity to recalculate.'
+                )}
+              </p>
+            )}
             {dossier.on_site_renewable.so_gio_nhap_tay > 0 && (
               <div className="mt-2 pt-2 border-t border-[#B8D496] text-[11px] text-[#8A5004] space-y-0.5 tabular-nums">
                 <div>

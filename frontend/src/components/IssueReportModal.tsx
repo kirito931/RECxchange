@@ -56,6 +56,13 @@ export function IssueReportModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const cleanEmail = contactEmail.trim();
+    if (auditToken && cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setError(
+        t('Email liên hệ không đúng định dạng.', 'Please enter a valid email address.')
+      );
+      return;
+    }
     if (description.trim().length < 5) {
       setError(
         t('Vui lòng nhập mô tả vấn đề (tối thiểu 5 ký tự).', 'Please describe the issue (min 5 chars).')

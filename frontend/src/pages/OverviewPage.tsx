@@ -354,7 +354,10 @@ export function OverviewPage({
               </span>
             ) : (
               <span className="text-[#A8271E]">
-                {t('Đang khóa hồ sơ (chuỗi lỗi)', 'Export locked (chain error)')}
+                {t(
+                  'Tự dùng đủ điều kiện: 0 kWh (tạm khóa do chuỗi SHA-256 hỏng)',
+                  'Eligible self-use: 0 kWh (locked: SHA-256 chain broken)'
+                )}
               </span>
             )}
           </div>

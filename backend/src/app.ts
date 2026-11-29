@@ -29,8 +29,28 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/', (_req, res) => {
   res.json({
-    service: 'RECxchange Backend API v2.2',
+    service: 'RECxchange Backend API v3.7',
     storage_mode: store.getStorageMode(),
     mqtt: mqttWorker.getStatus(),
   });
 });
+
+// Middleware xử lý lỗi toàn cục (chặn treo request hoặc lộ stack trace khi Supabase quá tải tạm thời)
+app.use(
+  (
+    err: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const msg = err instanceof Error ? err.message : 'Lỗi kết nối cơ sở dữ liệu tạm thời.';
+    console.error('[API Error]', msg);
+    if (!res.headersSent) {
+      res.status(503).json({
+        error: msg.startsWith('[Supabase:')
+          ? 'Hệ thống cơ sở dữ liệu đang bận tạm thời. Vui lòng thử lại sau ít giây.'
+          : msg,
+      });
+    }
+  }
+);

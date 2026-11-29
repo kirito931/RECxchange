@@ -575,16 +575,16 @@ export function VerificationHome({
 
         <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#E59A1A] rounded-[4px] p-4">
           <div className="text-[12px] text-[#556250] font-medium">
-            {t('Giờ có can thiệp / đang gắn cờ', 'Interventions / Flagged')}
+            {t('Giờ bị gắn cờ', 'Flagged hours')}
           </div>
           <div className="mt-1.5 text-[26px] font-bold text-[#945804] tabular-nums leading-none">
-            {interventions.length}{' '}
-            <span className="text-[15px] font-semibold text-[#556250]">
-              / {unresolvedFlagged.length} {t('cờ mở', 'open')}
-            </span>
+            {unresolvedFlagged.length}
           </div>
           <div className="mt-2 text-[11.5px] text-[#556250]">
-            {t('Giải trình & thay thế hiển thị bên dưới', 'Details listed below')}
+            {t(
+              `${interventions.length} giờ đã giải trình / nhập tay`,
+              `${interventions.length} explained / manual hour(s)`
+            )}
           </div>
         </div>
 
