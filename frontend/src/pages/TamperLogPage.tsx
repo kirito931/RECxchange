@@ -56,8 +56,8 @@ export function TamperLogPage({
       onRefresh();
       onNotify(
         res.valid
-          ? `Kiểm tra trực tiếp từ CSDL hoàn tất: ĐẠT CHUẨN (${res.total_checked}/${res.total_checked} bản ghi khớp SHA-256).`
-          : `PHÁT HIỆN CAN THIỆP DỮ LIỆU tại bản ghi #${res.broken_indices.join(', #')}! Đã tự động khóa xuất hồ sơ.`,
+          ? `Chuỗi SHA-256 hợp lệ (${res.total_checked}/${res.total_checked} bản ghi).`
+          : `Sai mã băm tại #${res.broken_indices.join(', #')}. Đã khóa xuất hồ sơ.`,
         res.valid ? 'ok' : 'err'
       );
     } catch (err) {
@@ -73,7 +73,7 @@ export function TamperLogPage({
       await api.simulateTamper(6, 25);
       onRefresh();
       onNotify(
-        'Đã mô phỏng sửa lén +25 kWh ở bản ghi #6 — Chuỗi SHA-256 báo đỏ và tự động khóa xuất hồ sơ!',
+        'Đã sửa thử +25 kWh ở bản ghi #6. Chuỗi SHA-256 báo lỗi và đã khóa xuất hồ sơ.',
         'err'
       );
     } catch (err) {
@@ -88,7 +88,7 @@ export function TamperLogPage({
     try {
       await api.restoreTamper();
       onRefresh();
-      onNotify('Đã đặt lại kịch bản demo về trạng thái sạch — Chuỗi SHA-256 trở lại ĐẠT CHUẨN.');
+      onNotify('Đã khôi phục bản ghi #6. Chuỗi SHA-256 hợp lệ trở lại.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Không thể đặt lại kịch bản', 'err');
     } finally {
@@ -162,8 +162,8 @@ export function TamperLogPage({
             <div className="min-w-0">
               <h2 className="text-[15.5px] sm:text-[16px] font-bold text-[#1D251A]">
                 {chain_integrity.valid
-                  ? `Kho lưu trữ chống sửa (Append-Only): ĐẠT TOÀN VẸN (${chain_integrity.total_checked} bản ghi)`
-                  : `PHÁT HIỆN CAN THIỆP DỮ LIỆU TẠI BẢN GHI #${chain_integrity.broken_indices.join(', #')} — ĐÃ KHÓA XUẤT HỒ SƠ`}
+                  ? `Chuỗi lưu trữ SHA-256 hợp lệ (${chain_integrity.total_checked} bản ghi)`
+                  : `Sai mã băm tại #${chain_integrity.broken_indices.join(', #')} — Khóa xuất hồ sơ`}
               </h2>
               <p className="text-[11.5px] sm:text-[12px] text-[#556250] mt-0.5 font-mono break-all">
                 Hash_h = SHA-256(dữ_liệu + Hash_h-1) · Head:{' '}
@@ -229,12 +229,9 @@ export function TamperLogPage({
           </div>
         </div>
 
-        {/* Ghi chú kỹ thuật quản trị — CHỈ hiển thị với Quản trị viên */}
         {isAdmin && (
           <div className="text-[11.5px] text-[#556250] bg-[#FAFBF5] border border-[#E5ECD9] rounded-[4px] px-3 py-2">
-            <strong>Ghi chú vận hành Quản trị:</strong> Nút <em>"Kiểm tra chuỗi ngay"</em> đọc trực
-            tiếp từ Supabase PostgreSQL. Các nút mô phỏng và đặt lại kịch bản chỉ khả dụng cho tài
-            khoản Quản trị trong môi trường kiểm thử.
+            Kiểm tra đọc trực tiếp từ Supabase PostgreSQL. Các nút mô phỏng và reset chỉ dành cho tài khoản Quản trị.
           </div>
         )}
       </section>
@@ -247,10 +244,10 @@ export function TamperLogPage({
               <FlaskConical className="w-4 h-4 text-[#2A581B] shrink-0" />
               <div>
                 <h3 className="text-[14.5px] font-bold text-[#1D251A]">
-                  Bài thử kiểm chứng chống sửa 20 – 10 – 10 (Tiêu chí kỹ thuật TRL 4)
+                  Bài thử 20 – 10 – 10 (TRL 4)
                 </h3>
                 <p className="text-[11.5px] text-[#556250]">
-                  Kiểm chứng tự động 20 vụ sửa lén bản ghi đã lưu, 10 gói giả mạo/phát lại ECDSA và 10 giờ số liệu vô lý.
+                  20 mẫu sửa bản ghi · 10 gói sai chữ ký / phát lại ECDSA · 10 giờ vượt giới hạn vật lý.
                 </p>
               </div>
             </div>
@@ -260,7 +257,7 @@ export function TamperLogPage({
               disabled={busy}
               className="px-4 py-2 text-[12.5px] font-semibold bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] rounded-[4px] cursor-pointer"
             >
-              Chạy bài thử 20–10–10 ngay
+              Chạy bài thử 20–10–10
             </button>
           </div>
 
@@ -300,7 +297,7 @@ export function TamperLogPage({
 
               <div className="border border-[#B8D496] bg-[#FAFBF5] rounded-[4px] p-4">
                 <div className="text-[11px] uppercase text-[#556250] font-semibold">
-                  3. Số liệu vật lý vô lý &amp; Lệch nguồn
+                  3. Lỗi vật lý &amp; lệch nguồn
                 </div>
                 <div className="mt-1 text-[24px] font-bold text-[#2A581B] tabular-nums">
                   {test201010.physical_anomaly_10.passed} / {test201010.physical_anomaly_10.total} gắn cờ

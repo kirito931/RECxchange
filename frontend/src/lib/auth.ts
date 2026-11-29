@@ -22,7 +22,7 @@ export const DEMO_ACCOUNTS: Record<UserRole, DemoAccount> = {
     password: 'recxchange2026',
     full_name: 'Nhân viên tuân thủ ESG',
     organization: 'Nhà máy mẫu A · 500 kWp (VSIP 1)',
-    tagline: 'Theo dõi điện tự dùng theo giờ, nhập CSV, giải trình cờ lệch & xuất hồ sơ.',
+    tagline: 'Theo dõi sản lượng, nhập CSV, giải trình lệch nguồn, xuất hồ sơ.',
   },
   don_vi_dang_ky: {
     role: 'don_vi_dang_ky',
@@ -31,7 +31,7 @@ export const DEMO_ACCOUNTS: Record<UserRole, DemoAccount> = {
     password: 'recxchange2026',
     full_name: 'Chuyên viên Hồ sơ I-REC',
     organization: 'Đơn vị đăng ký I-REC đối tác',
-    tagline: 'Rà soát 6 giấy tờ hồ sơ I-REC, kiểm tra chuỗi SHA-256 & tạo link kiểm toán.',
+    tagline: 'Kiểm tra hồ sơ I-REC, xác minh SHA-256, tạo link kiểm toán.',
   },
   kiem_toan_vien: {
     role: 'kiem_toan_vien',
@@ -40,7 +40,7 @@ export const DEMO_ACCOUNTS: Record<UserRole, DemoAccount> = {
     password: 'recxchange2026',
     full_name: 'Kiểm toán viên độc lập',
     organization: 'Đơn vị kiểm toán / Nhãn hàng (Chỉ đọc)',
-    tagline: 'Quyền chỉ đọc tuyệt đối, kiểm tra tính toàn vẹn SHA-256 & tải báo cáo Scope 2.',
+    tagline: 'Chỉ xem dữ liệu, kiểm tra chuỗi SHA-256 và tải báo cáo Scope 2.',
   },
   quan_tri: {
     role: 'quan_tri',
@@ -49,7 +49,7 @@ export const DEMO_ACCOUNTS: Record<UserRole, DemoAccount> = {
     password: 'recxchange2026',
     full_name: 'Quản trị viên hệ thống',
     organization: 'Ban kỹ thuật RECxchange · GreenFarm',
-    tagline: 'Toàn quyền cấu hình ngưỡng lệch, thử nghiệm chống sửa 20–10–10 & quản trị.',
+    tagline: 'Cấu hình ngưỡng lệch, quản trị thiết bị IoT, chạy bài thử 20–10–10.',
   },
 };
 

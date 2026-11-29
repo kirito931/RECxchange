@@ -153,20 +153,18 @@ export function reconcileHourlyRecord(
   let tu_dung_kwh: number | null = null;
   let lech_nguon_pct: number | null = null;
 
-  // Bước 1: Đủ dữ liệu (dữ liệu theo giờ bắt buộc đủ cả 3 nguồn độc lập: Inverter, Công tơ EVN, Bộ giám sát IoT)
+  // Bước 1: Đủ dữ liệu (mức giờ cần đủ 3 nguồn: Inverter, công tơ EVN, IoT)
   if (input.tong_phat_kwh === null || input.tong_phat_kwh === undefined) {
-    flag_reasons.push('Thiếu số liệu tổng sản lượng phát từ Inverter (không tự điền số ước tính).');
+    flag_reasons.push('Thiếu tổng phát từ Inverter.');
   }
   if (input.ban_luoi_kwh === null || input.ban_luoi_kwh === undefined) {
-    flag_reasons.push('Thiếu số liệu sản lượng bán lưới từ công tơ (không tự điền số ước tính).');
+    flag_reasons.push('Thiếu bán lưới từ công tơ EVN.');
   }
   if (
     muc_du_lieu === 'gio' &&
     (input.giam_sat_ban_luoi_kwh === null || input.giam_sat_ban_luoi_kwh === undefined)
   ) {
-    flag_reasons.push(
-      'Thiếu số liệu bán lưới từ Bộ giám sát IoT (Điểm B) — không đủ 3 nguồn độc lập, không tự ước tính.'
-    );
+    flag_reasons.push('Thiếu bán lưới từ cảm biến IoT (Điểm B).');
   }
 
   if (flag_reasons.length > 0) {
@@ -195,9 +193,9 @@ export function reconcileHourlyRecord(
   const tongPhat = Number(input.tong_phat_kwh);
   const banLuoi = Number(input.ban_luoi_kwh);
 
-  // Bước 2: Hợp lý về vật lý
+  // Bước 2: Giới hạn vật lý
   if (tongPhat < 0 || banLuoi < 0) {
-    flag_reasons.push('Số liệu điện năng âm bất thường.');
+    flag_reasons.push('Chỉ số điện năng âm.');
     trang_thai = 'bat_thuong_vat_ly';
   }
 
@@ -205,14 +203,14 @@ export function reconcileHourlyRecord(
     const vnHour = extractVnHour(input.bat_dau);
     if ((vnHour < 5 || vnHour >= 19) && tongPhat > 0.05) {
       flag_reasons.push(
-        `Phát điện ban đêm bất thường (${fmtVi(tongPhat, 1)} kWh lúc ${vnHour}:00 UTC+7 ngoài khung giờ có nắng).`
+        `Phát điện ngoài giờ nắng (${fmtVi(tongPhat, 1)} kWh lúc ${vnHour}:00 UTC+7).`
       );
       trang_thai = 'bat_thuong_vat_ly';
     }
     const maxHourlyKwh = site.cong_suat_kwp * 1.15;
     if (tongPhat > maxHourlyKwh) {
       flag_reasons.push(
-        `Tổng phát ${fmtVi(tongPhat, 1)} kWh vượt quá giới hạn công suất hệ thống (${fmtVi(site.cong_suat_kwp, 0)} kWp, trần ${fmtVi(maxHourlyKwh, 1)} kWh/giờ).`
+        `Tổng phát ${fmtVi(tongPhat, 1)} kWh vượt công suất lắp đặt (${fmtVi(site.cong_suat_kwp, 0)} kWp, giới hạn ${fmtVi(maxHourlyKwh, 1)} kWh/giờ).`
       );
       trang_thai = 'bat_thuong_vat_ly';
     }
@@ -220,7 +218,7 @@ export function reconcileHourlyRecord(
 
   if (banLuoi > tongPhat + 0.001) {
     flag_reasons.push(
-      `Sản lượng bán lưới (${fmtVi(banLuoi, 1)} kWh) lớn hơn tổng sản lượng phát (${fmtVi(tongPhat, 1)} kWh) — vô lý về vật lý.`
+      `Bán lưới (${fmtVi(banLuoi, 1)} kWh) lớn hơn tổng phát (${fmtVi(tongPhat, 1)} kWh).`
     );
     trang_thai = 'bat_thuong_vat_ly';
   }
@@ -229,7 +227,7 @@ export function reconcileHourlyRecord(
     tu_dung_kwh = round3(Math.max(0, tongPhat - banLuoi));
   }
 
-  // Bước 3: Khớp giữa các nguồn (chỉ tính lệch % khi bản ghi hợp lý về vật lý)
+  // Bước 3: Đối chiếu lệch nguồn (chỉ tính khi qua Bước 2)
   if (
     trang_thai !== 'bat_thuong_vat_ly' &&
     input.giam_sat_ban_luoi_kwh !== null &&
@@ -240,7 +238,7 @@ export function reconcileHourlyRecord(
     lech_nguon_pct = round2((Math.abs(iotExport - banLuoi) / denom) * 100);
     if (lech_nguon_pct > site.nguong_lech_pct) {
       flag_reasons.push(
-        `Số liệu bộ giám sát IoT (${fmtVi(iotExport, 1)} kWh) lệch công tơ (${fmtVi(banLuoi, 1)} kWh) ${fmtVi(lech_nguon_pct, 1)}% — vượt ngưỡng theo giờ ${fmtVi(site.nguong_lech_pct, 1)}%, cần nhà máy giải trình.`
+        `IoT (${fmtVi(iotExport, 1)} kWh) lệch công tơ EVN (${fmtVi(banLuoi, 1)} kWh) ${fmtVi(lech_nguon_pct, 1)}% (> ${fmtVi(site.nguong_lech_pct, 1)}%).`
       );
       trang_thai = 'co_lech_nguon';
     }
@@ -320,10 +318,10 @@ export function reconcileMonthlyBill(
   const dat = saiLechExportPct < 2.0 && hasDocNo;
 
   const periodScopeNote = targetYm
-    ? `Kỳ ${targetYm.slice(5)}/${targetYm.slice(0, 4)} (${periodRecords.length} bản ghi${otherPeriodCount > 0 ? `, tách riêng ${otherPeriodCount} bản ghi thuộc kỳ khác` : ''})`
-    : `${periodRecords.length} bản ghi`;
+    ? `Kỳ ${targetYm.slice(5)}/${targetYm.slice(0, 4)} (${periodRecords.length} giờ${otherPeriodCount > 0 ? `, tách ${otherPeriodCount} giờ kỳ khác` : ''})`
+    : `${periodRecords.length} giờ`;
 
-  const docPrefix = hasDocNo ? `[Biên bản EVN: ${cleanDocNo}] ` : '[Thiếu số hiệu biên bản EVN] ';
+  const docPrefix = hasDocNo ? `Biên bản ${cleanDocNo} · ` : 'Thiếu số biên bản EVN · ';
 
   return {
     ky_chot: kyChot,
@@ -337,10 +335,10 @@ export function reconcileMonthlyBill(
     dat_nguong_2pct: dat,
     ngay_cap_nhat: new Date().toISOString(),
     ghi_chu: !hasDocNo
-      ? `${docPrefix}${periodScopeNote}: Thiếu số hiệu / chứng từ biên bản chốt chỉ số EVN — đang khóa xuất hồ sơ.`
+      ? `${docPrefix}${periodScopeNote}: chưa nhập số biên bản EVN (khóa xuất).`
       : dat
-        ? `${docPrefix}${periodScopeNote}: Khớp biên bản chốt chỉ số điện lực (sai lệch bán lưới ${fmtVi(saiLechExportPct, 2)}% < 2%; mua lưới ${fmtVi(saiLechImportPct, 2)}%).`
-        : `${docPrefix}${periodScopeNote}: Cảnh báo sai lệch tổng bán lưới (${fmtVi(saiLechExportPct, 2)}%) vượt ngưỡng 2% so với biên bản điện lực — đang khóa xuất hồ sơ.`,
+        ? `${docPrefix}${periodScopeNote}: lệch bán lưới ${fmtVi(saiLechExportPct, 2)}% (< 2%), mua lưới ${fmtVi(saiLechImportPct, 2)}%.`
+        : `${docPrefix}${periodScopeNote}: lệch bán lưới ${fmtVi(saiLechExportPct, 2)}% (> 2%) — khóa xuất.`,
   };
 }
 
@@ -417,42 +415,42 @@ export function evaluateReadinessGates(
   const gates: ReadinessGate[] = [
     {
       id: 'hash_chain',
-      label: 'Chuỗi mã băm SHA-256 toàn vẹn',
+      label: 'Chuỗi băm SHA-256',
       passed: chainCheck.valid,
       detail: chainCheck.valid
-        ? `Đạt chuẩn (${chainCheck.total_checked}/${chainCheck.total_checked} bản ghi khớp chuỗi)`
-        : `Phát hiện can thiệp tại bản ghi #${chainCheck.broken_indices.join(', #')}`,
+        ? `${chainCheck.total_checked}/${chainCheck.total_checked} bản ghi khớp mã băm`
+        : `Sai mã băm tại #${chainCheck.broken_indices.join(', #')}`,
     },
     {
       id: 'evn_bill_2pct',
-      label: `Bước 4 · Biên bản EVN kỳ ${formatYmLabel(selected_period)} (< 2%)`,
+      label: `Biên bản EVN ${formatYmLabel(selected_period)} (< 2%)`,
       passed: evnGatePassed,
       detail: !matchedBill
-        ? `Chưa có biên bản chốt chỉ số EVN cho kỳ ${formatYmLabel(selected_period)}`
+        ? `Chưa có biên bản EVN kỳ ${formatYmLabel(selected_period)}`
         : (matchedBill.so_bien_ban_evn || '').trim().length < 4
-          ? `Thiếu số hiệu biên bản chốt chỉ số EVN cho kỳ ${formatYmLabel(selected_period)}`
+          ? `Thiếu số biên bản EVN kỳ ${formatYmLabel(selected_period)}`
           : matchedBill.dat_nguong_2pct
-            ? `Khớp biên bản ${matchedBill.so_bien_ban_evn} · Sai lệch bán lưới ${fmtVi(matchedBill.sai_lech_pct, 2)}% (< 2%)`
-            : `Sai lệch bán lưới ${fmtVi(matchedBill.sai_lech_pct, 2)}% vượt ngưỡng 2% (${fmtVi(matchedBill.he_thong_ban_luoi_kwh, 1)} vs ${fmtVi(matchedBill.evn_ban_luoi_kwh, 1)} kWh)`,
+            ? `${matchedBill.so_bien_ban_evn} · lệch ${fmtVi(matchedBill.sai_lech_pct, 2)}% (< 2%)`
+            : `Lệch bán lưới ${fmtVi(matchedBill.sai_lech_pct, 2)}% > 2% (${fmtVi(matchedBill.he_thong_ban_luoi_kwh, 1)} / ${fmtVi(matchedBill.evn_ban_luoi_kwh, 1)} kWh)`,
     },
     {
       id: 'no_overlap_whole_hour',
-      label: 'Mốc tròn giờ & Không chồng lấn',
+      label: 'Mốc tròn giờ & không trùng',
       passed: slotCheck.valid,
       detail: slotCheck.valid
-        ? `Mọi khung giờ kỳ ${formatYmLabel(selected_period)} đúng mốc tròn 1 giờ, không trùng lặp`
+        ? `Kỳ ${formatYmLabel(selected_period)} tròn 1 giờ, không chồng lấn`
         : slotCheck.issues[0],
     },
     {
       id: 'no_physical_anomaly',
-      label: 'Không có giờ bất thường vật lý',
+      label: 'Giới hạn vật lý',
       passed: periodPhysicalAnomalies.length === 0,
       detail:
         periodPhysicalAnomalies.length === 0
           ? otherPeriodAnomalies.length > 0
-            ? `Kỳ ${formatYmLabel(selected_period)} không có bất thường vật lý (lưu ý: còn ${otherPeriodAnomalies.length} giờ bất thường ở kỳ khác)`
-            : `Kỳ ${formatYmLabel(selected_period)} không phát hiện khung giờ vi phạm giới hạn vật lý`
-          : `Kỳ ${formatYmLabel(selected_period)} còn ${periodPhysicalAnomalies.length} khung giờ bất thường vật lý chưa được nạp bản thay thế`,
+            ? `Kỳ ${formatYmLabel(selected_period)} không có lỗi vật lý (còn ${otherPeriodAnomalies.length} giờ lỗi ở kỳ khác)`
+            : `Kỳ ${formatYmLabel(selected_period)} không có giờ vượt giới hạn vật lý`
+          : `Kỳ ${formatYmLabel(selected_period)} còn ${periodPhysicalAnomalies.length} giờ lỗi vật lý chưa thay thế`,
     },
   ];
 
@@ -460,7 +458,7 @@ export function evaluateReadinessGates(
   const all_passed = failed.length === 0;
   const block_reason = all_passed
     ? null
-    : `Hồ sơ kỳ ${formatYmLabel(selected_period)} đang bị khóa do chưa đạt ${failed.length}/4 điều kiện kiểm tra: ${failed.map((g) => `${g.label} (${g.detail})`).join('; ')}.`;
+    : `Khóa xuất kỳ ${formatYmLabel(selected_period)} (${failed.length}/4 điều kiện chưa đạt): ${failed.map((g) => `${g.label}: ${g.detail}`).join('; ')}.`;
 
   return {
     all_passed,
@@ -568,7 +566,7 @@ export function buildDossierReport(
 
   const hasMonthlyOnly = period_effective.some((r) => r.muc_du_lieu === 'thang');
   const dataLevelLabel = hasMonthlyOnly
-    ? 'Kết hợp theo giờ & mức tháng (không nội suy giờ)'
+    ? 'Theo giờ và mức tháng (không nội suy giờ)'
     : 'Đo trực tiếp theo giờ (1 giờ/bản ghi)';
 
   const sortedAnchors = [...anchors].sort((a, b) => b.id - a.id);
@@ -601,9 +599,9 @@ export function buildDossierReport(
     site,
     metadata_disclosure: {
       muc_du_lieu: dataLevelLabel,
-      muc_xac_minh: 'Chưa có bên thứ ba xác minh (sẵn sàng cho đơn vị đăng ký & kiểm toán viên kiểm tra)',
+      muc_xac_minh: 'Chưa xác minh bên thứ ba (sẵn sàng cho đơn vị đăng ký và kiểm toán)',
       nguyen_tac_chong_tinh_hai_lan:
-        'Chỉ đưa sản lượng tự dùng thuộc đúng kỳ báo cáo đã đối chiếu và vượt qua đủ 4 điều kiện kiểm tra vào hồ sơ. Toàn bộ phần bán lên lưới và dữ liệu kỳ chưa có biên bản EVN được tách riêng.',
+        'Chỉ tính phần tự dùng của kỳ đã qua 4 điều kiện kiểm tra; phần bán lưới và kỳ chưa có biên bản EVN được tách riêng.',
       tuyen_bo_de_xuat: statementText,
     },
     summary: {
@@ -636,7 +634,7 @@ export function buildDossierReport(
       market_based_tco2: marketBasedTco2,
       official_market_based_tco2: officialMarketBasedTco2,
       chu_thich:
-        'Theo GHG Protocol Scope 2 Guidance: cả hai phương pháp Theo vị trí và Theo thị trường chỉ tính trên phần điện mua từ lưới trong kỳ báo cáo. Điện mặt trời tự phát tự dùng tại chỗ có phát thải Scope 2 bằng 0 và được trình bày tách riêng bên dưới.',
+        'GHG Protocol Scope 2: tính trên điện mua lưới. Điện mặt trời tự dùng tại chỗ có phát thải Scope 2 = 0 và tách riêng ở Phần B.',
     },
     on_site_renewable: {
       tu_dung_hop_le_kwh: eligibleSelfUseKwh,
@@ -649,7 +647,7 @@ export function buildDossierReport(
       phat_thai_tai_cho_tco2: 0,
       tham_chieu_phat_thai_luoi_tranh_duoc_tco2: referenceAvoidedGridTco2,
       ghi_chu:
-        'Chỉ số tham chiếu (không trừ trực tiếp vào Scope 2): lượng phát thải lưới nhà máy không phải phát sinh nhờ tự sản xuất và tự tiêu thụ điện mặt trời thay vì mua lưới.',
+        'Số tham chiếu, không trừ vào Scope 2: phát thải lưới tránh được nhờ tự dùng điện mặt trời.',
     },
     irec_checklist: [
       {
@@ -664,43 +662,43 @@ export function buildDossierReport(
         giay_to: 'Giấy ủy quyền của chủ sở hữu',
         chu_ky: 'Khi đơn vị đăng ký không phải chủ hệ',
         trang_thai: 'san_sang',
-        chi_tiet: `Mẫu chuẩn điền sẵn (${site.chu_so_huu}) — nhà máy chỉ cần ký và đóng dấu.`,
+        chi_tiet: `Điền sẵn theo ${site.chu_so_huu}, nhà máy ký đóng dấu.`,
       },
       {
         stt: 3,
-        giay_to: 'Xác minh thông tin thiết bị & Phân loại nguồn',
-        chu_ky: 'Theo yêu cầu đăng ký',
+        giay_to: 'Thông tin thiết bị & phân loại nguồn',
+        chu_ky: 'Khi đăng ký',
         trang_thai: 'san_sang',
-        chi_tiet: `Phân loại cơ sở theo hồ sơ mẫu: "${site.phan_loai_ho_tro === 'khong_duoc_ho_tro' ? 'Không được hỗ trợ (cần đối chiếu lại biểu mẫu I-TRACK trước khi nộp)' : 'Được hỗ trợ'}". Kèm biên bản nghiệm thu & ảnh hiện trường.`,
+        chi_tiet: `Phân loại: ${site.phan_loai_ho_tro === 'khong_duoc_ho_tro' ? 'Không được hỗ trợ (đối chiếu lại biểu mẫu I-TRACK)' : 'Được hỗ trợ'}. Kèm biên bản nghiệm thu và ảnh hiện trường.`,
       },
       {
         stt: 4,
-        giay_to: `Mẫu yêu cầu chuẩn bị hồ sơ kỳ ${periodLabel}`,
-        chu_ky: 'Mỗi kỳ (hàng tháng / quý)',
+        giay_to: `Hồ sơ sản lượng kỳ ${periodLabel}`,
+        chu_ky: 'Hàng tháng / quý',
         trang_thai: exportBlocked ? 'can_kiem_tra' : 'san_sang',
         chi_tiet: exportBlocked
-          ? block_reason || 'Đang bị khóa vì chưa đạt đủ 4 điều kiện cổng kiểm tra.'
-          : `Sản lượng tự dùng kỳ ${periodLabel} đủ điều kiện: ${fmtVi(eligibleSelfUseKwh, 1)} kWh (tự động: ${fmtVi(deviceSignedSelfUseKwh, 1)} kWh; nhập tay thay thế: ${fmtVi(manualReplacedSelfUseKwh, 1)} kWh; loại trừ ${flagged.length} giờ bị gắn cờ).`,
+          ? block_reason || 'Đang khóa vì chưa đạt đủ 4 điều kiện.'
+          : `Tự dùng kỳ ${periodLabel}: ${fmtVi(eligibleSelfUseKwh, 1)} kWh (tự động ${fmtVi(deviceSignedSelfUseKwh, 1)} kWh, nhập tay ${fmtVi(manualReplacedSelfUseKwh, 1)} kWh, loại ${flagged.length} giờ gắn cờ).`,
       },
       {
         stt: 5,
-        giay_to: 'Bằng chứng sản lượng, Biên bản EVN & Chuỗi mã băm',
+        giay_to: 'Sản lượng, biên bản EVN & mã băm SHA-256',
         chu_ky: 'Mỗi kỳ',
         trang_thai:
           chainValid && has_evn_bill_for_period && active_period_bill.dat_nguong_2pct
             ? 'san_sang'
             : 'can_kiem_tra',
         chi_tiet: !has_evn_bill_for_period
-          ? `Chuỗi SHA-256 ${chainValid ? 'ĐẠT TOÀN VẸN' : 'LỖI'} · Chưa có biên bản EVN cho kỳ ${periodLabel} (ĐANG KHÓA).`
-          : `Chuỗi SHA-256 ${chainValid ? 'ĐẠT TOÀN VẸN' : `LỖI (#${chainCheck.broken_indices.join(', #')})`} · Biên bản EVN ${active_period_bill.so_bien_ban_evn} lệch ${fmtVi(active_period_bill.sai_lech_pct, 2)}% (${active_period_bill.dat_nguong_2pct ? '< 2% ĐẠT' : 'VƯỢT 2% KHÓA'}) · Head: ${chainCheck.head_hash?.slice(0, 16) ?? 'N/A'}…`,
+          ? `SHA-256: ${chainValid ? 'Hợp lệ' : 'Lỗi'} · Chưa có biên bản EVN kỳ ${periodLabel}.`
+          : `SHA-256: ${chainValid ? 'Hợp lệ' : `Lỗi (#${chainCheck.broken_indices.join(', #')})`} · Biên bản ${active_period_bill.so_bien_ban_evn} lệch ${fmtVi(active_period_bill.sai_lech_pct, 2)}% · Head ${chainCheck.head_hash?.slice(0, 16) ?? 'N/A'}…`,
       },
       {
         stt: 6,
-        giay_to: 'Xác minh sản lượng bởi bên thứ ba',
-        chu_ky: 'Mỗi kỳ, trước khi nộp',
+        giay_to: 'Xác minh bên thứ ba',
+        chu_ky: 'Trước khi nộp',
         trang_thai: 'cho_ben_thu_ba',
         chi_tiet:
-          'RECxchange không tự xác minh. Cung cấp đường dẫn chỉ đọc (Read-only) và công cụ kiểm tra chuỗi cho đơn vị đăng ký / kiểm toán viên.',
+          'Cấp đường dẫn chỉ đọc và công cụ kiểm tra chuỗi cho đơn vị đăng ký / kiểm toán.',
       },
     ],
     monthly_bill: active_period_bill,

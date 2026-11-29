@@ -136,7 +136,7 @@ export function ReconciliationPage({
       setReason('');
       setEvidence('');
       onRefresh();
-      onNotify('Đã tạo bản ghi điều chỉnh nối tiếp vào chuỗi SHA-256 (giữ nguyên bản ghi gốc).');
+      onNotify('Đã ghi bản điều chỉnh vào chuỗi SHA-256.');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Lỗi gửi giải trình';
       setExplainErr(msg);
@@ -203,9 +203,7 @@ export function ReconciliationPage({
       if (res.monthly_bill) setBillOverride(res.monthly_bill);
       setReplaceFlagId(null);
       onRefresh();
-      onNotify(
-        'Đã ghi thêm bản ghi THAY THẾ nối tiếp vào chuỗi SHA-256 (giữ nguyên bản gốc) và cập nhật lại Bước 4 EVN.'
-      );
+      onNotify('Đã ghi bản thay thế vào chuỗi SHA-256 và tính lại Bước 4 EVN.');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Lỗi nạp bản ghi thay thế';
       setReplaceErr(msg);
@@ -303,7 +301,7 @@ export function ReconciliationPage({
       await api.updateThreshold(threshold);
       onRefresh();
       onNotify(
-        `Đã lưu ngưỡng lệch theo giờ mới (${formatNum(threshold, 1)}%). Ngưỡng mới áp dụng cho các bản ghi đối chiếu tiếp theo; bản ghi lịch sử giữ nguyên trạng thái đã băm SHA-256.`
+        `Đã lưu ngưỡng lệch mới (${formatNum(threshold, 1)}%), áp dụng cho bản ghi mới.`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Chỉ Quản trị được đổi ngưỡng', 'err');
@@ -319,23 +317,23 @@ export function ReconciliationPage({
         {[
           {
             step: '01',
-            title: 'Đủ dữ liệu',
-            desc: 'Thiếu nguồn nào đánh dấu "thiếu", tuyệt đối không ước tính hay nội suy.',
+            title: 'Đủ 3 nguồn',
+            desc: 'Thiếu nguồn nào đánh dấu thiếu, không ước tính hay nội suy.',
           },
           {
             step: '02',
-            title: 'Hợp lý vật lý',
+            title: 'Giới hạn vật lý',
             desc: 'Ban đêm = 0, không vượt công suất lắp đặt, bán lưới ≤ tổng phát.',
           },
           {
             step: '03',
-            title: `Khớp 3 nguồn giờ (≤ ${formatNum(dashboard.site.nguong_lech_pct, 1)}%)`,
-            desc: 'So sánh bán lưới theo từng giờ giữa Bộ giám sát IoT và Công tơ điện lực.',
+            title: `Lệch nguồn ≤ ${formatNum(dashboard.site.nguong_lech_pct, 1)}%`,
+            desc: 'So sánh bán lưới theo giờ giữa cảm biến IoT và công tơ EVN.',
           },
           {
             step: '04',
-            title: 'Khớp biên bản EVN (< 2%)',
-            desc: 'Đối chiếu tổng sản lượng bán lưới cuối kỳ với biên bản chốt chỉ số điện lực.',
+            title: 'Biên bản EVN < 2%',
+            desc: 'Đối chiếu tổng bán lưới cuối kỳ với biên bản chốt chỉ số EVN.',
           },
         ].map((item) => (
           <div key={item.step} className="bg-white border border-[#CFDABC] rounded-[4px] p-3.5">
@@ -357,11 +355,10 @@ export function ReconciliationPage({
             <Flag className="w-4 h-4 text-[#C8820E] shrink-0" />
             <div>
               <h2 className="text-[15px] font-bold text-[#1D251A]">
-                Giờ bị gắn cờ cần giải trình ({flaggedRecords.length})
+                Khung giờ bị gắn cờ ({flaggedRecords.length})
               </h2>
               <p className="text-[12px] text-[#556250]">
-                Giờ bị gắn cờ không tự động vào hồ sơ. Khi giải trình, hệ thống tạo bản ghi{' '}
-                <strong>điều chỉnh</strong> nối tiếp và giữ nguyên bản gốc.
+                Giờ bị gắn cờ chưa tính vào hồ sơ. Giải trình hoặc thay thế sẽ ghi nối tiếp (append-only), giữ nguyên bản gốc.
               </p>
             </div>
           </div>
@@ -396,7 +393,7 @@ export function ReconciliationPage({
           {flaggedRecords.length === 0 ? (
             <div className="bg-[#EEF4E4] border border-[#B8D496] rounded-[4px] p-4 flex items-center gap-2.5 text-[13px] text-[#2A581B] font-medium">
               <CheckCircle2 className="w-4 h-4" />
-              Toàn bộ khung giờ hiện tại đều đạt chuẩn hoặc đã có bản ghi giải trình kèm bằng chứng.
+              Không còn khung giờ nào bị gắn cờ.
             </div>
           ) : (
             flaggedRecords.map((r) => {
@@ -463,7 +460,7 @@ export function ReconciliationPage({
                     {r.trang_thai === 'bat_thuong_vat_ly' && (
                       <div className="flex flex-col items-end gap-1.5">
                         <span className="text-[11px] px-2.5 py-1 bg-[#FDF0EF] border border-[#E4A19C] text-[#A8271E] font-semibold rounded-[4px]">
-                          Không được giải trình — bắt buộc nạp số liệu đo đúng
+                          Lỗi vật lý — cần nạp lại số đo đúng
                         </span>
                         {canReplace && (
                           <button
@@ -471,7 +468,7 @@ export function ReconciliationPage({
                             onClick={() => openReplaceForm(r)}
                             className="px-3 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
                           >
-                            {isReplaceOpen ? 'Đóng mẫu thay thế' : 'Nạp bản thay thế số đo đúng'}
+                            {isReplaceOpen ? 'Đóng' : 'Nạp bản thay thế'}
                           </button>
                         )}
                       </div>
@@ -480,7 +477,7 @@ export function ReconciliationPage({
                     {r.trang_thai === 'thieu_du_lieu' && (
                       <div className="flex flex-col items-end gap-1.5">
                         <span className="text-[11px] px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] text-[#556250] rounded-[4px]">
-                          Thiếu dữ liệu nguồn — không tự nội suy
+                          Thiếu nguồn — không nội suy
                         </span>
                         {canReplace && (
                           <button
@@ -488,7 +485,7 @@ export function ReconciliationPage({
                             onClick={() => openReplaceForm(r)}
                             className="px-3 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
                           >
-                            {isReplaceOpen ? 'Đóng mẫu thay thế' : 'Bổ sung đủ 3 nguồn (Thay thế)'}
+                            {isReplaceOpen ? 'Đóng' : 'Bổ sung 3 nguồn'}
                           </button>
                         )}
                       </div>
@@ -502,10 +499,9 @@ export function ReconciliationPage({
                       className="mt-3 pt-3 border-t border-[#E5C17A] space-y-3"
                     >
                       <div className="text-[11.5px] text-[#8A5004] bg-[#FEF6E4] border border-[#E5C17A] rounded-[4px] px-3 py-2 font-medium">
-                        Bản ghi thay thế sẽ được ghi thêm (append-only) với nhãn{' '}
-                        <strong>Thay thế · Nhập tay (không có chữ ký thiết bị)</strong> và tách
-                        riêng trong hồ sơ — bản gốc vẫn được giữ nguyên. Tuyệt đối không sao chép số
-                        từ công tơ EVN sang ô IoT đang trống.
+                        Bản thay thế được ghi nối tiếp với nhãn <strong>Nhập tay thay thế</strong>{' '}
+                        (không chữ ký thiết bị) và tách riêng trong hồ sơ. Không lấy số công tơ EVN
+                        điền vào ô IoT trống.
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-[12px]">
                         <div>
@@ -840,8 +836,7 @@ export function ReconciliationPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11.5px] text-[#556250]">
-                CSV mẫu thuộc kỳ 02/2026 (tách riêng khỏi biên bản 01/2026). Bắt buộc đủ 3 nguồn,
-                mốc tròn 1 giờ &amp; chặn xung đột số liệu.
+                CSV mẫu thuộc kỳ 02/2026 · Cần đủ 3 nguồn, mốc tròn 1 giờ, không trùng lặp.
               </span>
               <button
                 type="button"

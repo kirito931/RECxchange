@@ -383,7 +383,7 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
   const missingCols = requiredCols.filter((c) => !header.includes(c));
   if (missingCols.length > 0) {
     res.status(400).json({
-      error: `Tiêu đề CSV không hợp lệ — thiếu cột bắt buộc: ${missingCols.join(', ')}.`,
+      error: `Thiếu cột CSV: ${missingCols.join(', ')}.`,
     });
     return;
   }
@@ -410,21 +410,21 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
     const ketThuc = cols[idx('ket_thuc')] || '';
     if (!batDau || Number.isNaN(Date.parse(batDau)) || !ketThuc || Number.isNaN(Date.parse(ketThuc))) {
       res.status(400).json({
-        error: `Dòng ${i + 1}: Thời điểm bat_dau/ket_thuc không đúng chuẩn ISO-8601 (VD: 2026-01-16T09:00:00+07:00).`,
+        error: `Dòng ${i + 1}: bat_dau/ket_thuc sai định dạng ISO-8601 (VD: 2026-01-16T09:00:00+07:00).`,
       });
       return;
     }
 
     if (Date.parse(ketThuc) <= Date.parse(batDau)) {
       res.status(400).json({
-        error: `Dòng ${i + 1}: Thời điểm kết thúc phải lớn hơn thời điểm bắt đầu.`,
+        error: `Dòng ${i + 1}: Thời điểm kết thúc phải sau thời điểm bắt đầu.`,
       });
       return;
     }
 
     if (mucDuLieu === 'gio' && !isWholeOneHourSlot(batDau, ketThuc)) {
       res.status(400).json({
-        error: `Dòng ${i + 1}: Không chấp nhận giờ lẻ (${batDau} – ${ketThuc}). Dữ liệu theo giờ bắt buộc đúng mốc tròn 1 giờ (VD: 09:00–10:00) để chống tính trùng.`,
+        error: `Dòng ${i + 1}: Không chấp nhận giờ lẻ (${batDau} – ${ketThuc}). Cần mốc tròn 1 giờ (VD: 09:00–10:00).`,
       });
       return;
     }
@@ -660,10 +660,10 @@ apiRouter.post('/reconciliation/import-csv', async (req, res) => {
     records: added,
     message:
       added.length === 0 && skippedDuplicates > 0
-        ? `Bỏ qua toàn bộ ${skippedDuplicates} dòng vì khung giờ và số liệu đã tồn tại giống hệt trong sổ cái.`
+        ? `Bỏ qua ${skippedDuplicates} dòng trùng đã có trong sổ cái.`
         : replacedCount > 0
-          ? `Đã nạp ${added.length - replacedCount} bản ghi mới và tạo ${replacedCount} bản ghi thay thế nối tiếp vào chuỗi SHA-256 (giữ nguyên bản gốc). Bước 4 EVN kỳ ${updatedBill.ky_chot}: sai lệch ${updatedBill.sai_lech_pct.toLocaleString('vi-VN')}%.`
-          : `Đã nạp ${added.length} bản ghi mới và tự động tính lại Bước 4 EVN (${updatedBill.ky_chot}: sai lệch ${updatedBill.sai_lech_pct.toLocaleString('vi-VN')}%).`,
+          ? `Đã nạp ${added.length - replacedCount} dòng mới và thay thế ${replacedCount} bản ghi lỗi. EVN ${updatedBill.ky_chot}: lệch ${updatedBill.sai_lech_pct.toLocaleString('vi-VN')}%.`
+          : `Đã nạp ${added.length} dòng mới. EVN ${updatedBill.ky_chot}: lệch ${updatedBill.sai_lech_pct.toLocaleString('vi-VN')}%.`,
   });
 });
 

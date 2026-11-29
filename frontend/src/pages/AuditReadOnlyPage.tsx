@@ -131,8 +131,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
             <strong>Thời điểm xác minh:</strong> {formatDateTimeVn(dossier.generated_at)} UTC+7
           </div>
           <div className="text-[#945804] font-semibold">
-            Lưu ý định vị: Đây là bộ hồ sơ bằng chứng đo lường &amp; đối chiếu sản lượng — KHÔNG
-            phải chứng chỉ I-REC. RECxchange không tự cấp hay xác nhận chứng chỉ.
+            Hồ sơ đo đếm và đối chiếu sản lượng — không phải chứng chỉ I-REC.
           </div>
         </div>
 
@@ -153,9 +152,9 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
               )}
               <div className="text-[13px] font-semibold">
                 {!isBlocked
-                  ? `Đạt chuẩn kiểm toán (${passedGates}/${gates.length || 4} điều kiện) · Chuỗi SHA-256 toàn vẹn (${chain_integrity.total_checked} bản ghi)`
+                  ? `Đủ điều kiện (${passedGates}/${gates.length || 4}) · Chuỗi SHA-256 hợp lệ (${chain_integrity.total_checked} bản ghi)`
                   : dossier.block_reason ||
-                    `CẢNH BÁO: Hồ sơ đang bị khóa (${passedGates}/${gates.length || 4} điều kiện đạt)`}
+                    `Khóa xuất hồ sơ (${passedGates}/${gates.length || 4} điều kiện đạt)`}
               </div>
             </div>
             <div className="font-mono text-[11px] break-all">

@@ -83,7 +83,7 @@ export function isManualReplacement(r: HourlyRecord): boolean {
 export function recordStatusDisplay(r: HourlyRecord): { label: string; badgeClass: string } {
   if (isManualReplacement(r)) {
     return {
-      label: 'Thay thế · Nhập tay (không chữ ký TB)',
+      label: 'Nhập tay thay thế',
       badgeClass: 'bg-[#FFF3DA] text-[#8A5004] border-[#E5B85B]',
     };
   }
@@ -97,7 +97,7 @@ export function statusMeta(status: HourlyRecord['trang_thai']): {
   switch (status) {
     case 'dat':
       return {
-        label: 'Đạt chuẩn 3 nguồn',
+        label: 'Khớp 3 nguồn',
         badgeClass: 'bg-[#E9F3DC] text-[#2A581B] border-[#B8D496]',
       };
     case 'da_giai_trinh':
@@ -107,7 +107,7 @@ export function statusMeta(status: HourlyRecord['trang_thai']): {
       };
     case 'co_lech_nguon':
       return {
-        label: 'Bị gắn cờ · Lệch nguồn',
+        label: 'Lệch nguồn',
         badgeClass: 'bg-[#FEF6E4] text-[#9E6005] border-[#E8B85B]',
       };
     case 'thieu_du_lieu':
@@ -117,7 +117,7 @@ export function statusMeta(status: HourlyRecord['trang_thai']): {
       };
     case 'bat_thuong_vat_ly':
       return {
-        label: 'Bất thường vật lý',
+        label: 'Lỗi vật lý',
         badgeClass: 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]',
       };
   }
@@ -130,25 +130,25 @@ export const ROLE_META: Record<
   nha_may: {
     label: 'Nhà máy mẫu A',
     short: 'Nhà máy',
-    desc: 'Xem dữ liệu, nhập CSV công tơ, giải trình giờ lệch & xuất hồ sơ',
+    desc: 'Xem sản lượng, nhập CSV, giải trình lệch nguồn, xuất hồ sơ',
     canEdit: true,
   },
   don_vi_dang_ky: {
     label: 'Đơn vị đăng ký I-REC',
     short: 'Đơn vị ĐK',
-    desc: 'Xem hồ sơ I-REC chuẩn hóa, kiểm tra chuỗi băm & tạo đường dẫn kiểm toán',
+    desc: 'Kiểm tra hồ sơ I-REC, chuỗi băm SHA-256, tạo link kiểm toán',
     canEdit: false,
   },
   kiem_toan_vien: {
     label: 'Kiểm toán viên / Nhãn hàng',
     short: 'Chỉ đọc',
-    desc: 'Quyền chỉ đọc tuyệt đối, kiểm toán chuỗi SHA-256 & tải báo cáo',
+    desc: 'Chỉ xem dữ liệu, kiểm tra chuỗi SHA-256, tải báo cáo',
     canEdit: false,
   },
   quan_tri: {
     label: 'Quản trị hệ thống',
     short: 'Quản trị',
-    desc: 'Toàn quyền cấu hình ngưỡng, bài thử chống sửa 20–10–10 & quản trị',
+    desc: 'Cấu hình ngưỡng lệch, chạy bài thử 20–10–10, quản trị hệ thống',
     canEdit: true,
   },
 };

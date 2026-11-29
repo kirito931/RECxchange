@@ -119,7 +119,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                 onClick={(e) => handleNavClick(e, 'principles')}
                 className="hover:text-[#2A581B] transition-colors"
               >
-                Định vị
+                Phạm vi
               </a>
             </nav>
 
@@ -153,8 +153,8 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
               </h1>
 
               <p className="text-[14.5px] sm:text-[15.5px] text-[#283823] leading-relaxed max-w-xl font-medium">
-                Thu thập 3 nguồn độc lập · Tách điện tự dùng theo giờ · Lưu trữ chống sửa SHA-256 ·
-                Xuất sẵn hồ sơ I-REC &amp; Scope 2 cho nhà máy xuất khẩu.
+                Đối chiếu 3 nguồn đo theo giờ · Lưu trữ chuỗi băm SHA-256 · Xuất hồ sơ I-REC và
+                Scope 2 cho nhà máy xuất khẩu.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -212,22 +212,22 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                   {
                     num: '01',
                     title: 'Thu thập 3 nguồn độc lập',
-                    desc: 'Inverter · Công tơ EVN · IoT ESP32 ký số ECDSA P-256.',
+                    desc: 'Inverter · Công tơ EVN · IoT ESP32-S3 ký ECDSA P-256.',
                   },
                   {
                     num: '02',
-                    title: 'Đối chiếu 4 bước tự động',
-                    desc: 'Tự dùng = Tổng phát − Bán lưới · Tự gắn cờ khi lệch > 5%.',
+                    title: 'Đối chiếu 4 bước theo giờ',
+                    desc: 'Tự dùng = Tổng phát − Bán lưới · Gắn cờ khi lệch > 5%.',
                   },
                   {
                     num: '03',
-                    title: 'Kho chống sửa SHA-256',
-                    desc: 'Chỉ ghi thêm (Append-Only) · Sửa lén 1 số tự khóa hồ sơ.',
+                    title: 'Lưu trữ nối chuỗi SHA-256',
+                    desc: 'Chỉ ghi thêm (append-only) · Sửa 1 bản ghi sẽ khóa hồ sơ.',
                   },
                   {
                     num: '04',
                     title: 'Hồ sơ I-REC & Scope 2',
-                    desc: '6 giấy tờ I-REC · Chuẩn GHG Protocol · Link kiểm toán chỉ đọc.',
+                    desc: '6 giấy tờ I-REC · GHG Protocol · Link kiểm toán chỉ đọc.',
                   },
                 ].map((step) => (
                   <div
@@ -318,22 +318,22 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                 {
                   badge: '100 kWp – 1 MWp',
                   title: 'Nhà máy xuất khẩu',
-                  desc: 'Theo dõi sản lượng, nạp CSV, giải trình lệch nguồn & xuất hồ sơ.',
+                  desc: 'Theo dõi sản lượng, nạp CSV, giải trình lệch nguồn và xuất hồ sơ.',
                 },
                 {
                   badge: 'Đối tác I-REC',
                   title: 'Đơn vị đăng ký',
-                  desc: 'Rà soát 6 giấy tờ I-REC, kiểm tra SHA-256 & cấp link xác minh.',
+                  desc: 'Rà soát 6 giấy tờ I-REC, kiểm tra SHA-256 và cấp link xác minh.',
                 },
                 {
-                  badge: 'Read-only',
+                  badge: 'Chỉ đọc',
                   title: 'Kiểm toán & Nhãn hàng',
-                  desc: 'Chỉ đọc tuyệt đối, kiểm chứng chuỗi băm & tải báo cáo Scope 2.',
+                  desc: 'Chỉ xem dữ liệu, kiểm tra chuỗi băm và tải báo cáo Scope 2.',
                 },
                 {
                   badge: 'Kỹ thuật',
                   title: 'Quản trị hệ thống',
-                  desc: 'Cấu hình ngưỡng, quản trị IoT & chạy bài thử chống sửa 20–10–10.',
+                  desc: 'Cấu hình ngưỡng lệch, quản trị IoT và chạy bài thử 20–10–10.',
                 },
               ].map((item, idx) => (
                 <div
@@ -355,14 +355,14 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
             >
               <div className="flex items-center gap-2 text-[12.5px] font-bold uppercase tracking-[0.05em] text-[#2A581B] mb-3">
                 <Building2 className="w-4 h-4" />
-                4 nguyên tắc định vị bắt buộc
+                Phạm vi hệ thống
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[12px]">
                 {[
-                  'Không cấp chứng chỉ — chỉ chuẩn bị hồ sơ bằng chứng.',
-                  'Không tạo token, không mua bán bản ghi.',
-                  'Chỉ tính điện tự dùng đã đối chiếu — chống tính hai lần.',
-                  'Số chính thức từ công tơ EVN — IoT là nguồn kiểm tra.',
+                  'Không cấp chứng chỉ — chỉ lập hồ sơ bằng chứng.',
+                  'Không tạo token, không giao dịch bản ghi.',
+                  'Chỉ tính điện tự dùng đã đối chiếu theo giờ.',
+                  'Số chính thức từ công tơ EVN; IoT dùng để kiểm tra.',
                 ].map((p, idx) => (
                   <div
                     key={idx}

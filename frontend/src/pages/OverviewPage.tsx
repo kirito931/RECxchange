@@ -142,9 +142,8 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
       {export_blocked && (
         <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-[13px] text-[#A8271E]">
-            <strong>HỒ SƠ ĐANG BỊ KHÓA ({passedGates}/{totalGates} điều kiện đạt):</strong>{' '}
-            {block_reason ||
-              'Hệ thống phát hiện lỗi kiểm tra toàn vẹn hoặc đối chiếu EVN và đã tự động khóa xuất hồ sơ.'}
+            <strong>Khóa xuất hồ sơ ({passedGates}/{totalGates} điều kiện đạt):</strong>{' '}
+            {block_reason || 'Chưa đạt đủ điều kiện kiểm tra toàn vẹn hoặc đối chiếu EVN.'}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -152,7 +151,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
               onClick={() => onNavigate(chain_integrity.valid ? 'dossier' : 'tamper')}
               className="px-3 py-1.5 text-[12px] font-semibold bg-[#C8372D] text-white rounded-[4px] cursor-pointer"
             >
-              {chain_integrity.valid ? 'Xem 4 điều kiện khóa hồ sơ' : 'Mở Nhật ký chống sửa'}
+              {chain_integrity.valid ? 'Xem điều kiện khóa' : 'Mở Nhật ký chống sửa'}
             </button>
           </div>
         </div>
@@ -249,7 +248,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 Sản lượng điện mặt trời theo giờ (kWh)
               </h2>
               <p className="text-[12px] text-[#556250]">
-                Đối chiếu tự động từng giờ giữa 3 nguồn độc lập · Ngưỡng lệch theo giờ IoT vs Công tơ ≤{' '}
+                Đối chiếu 3 nguồn theo giờ · Ngưỡng lệch IoT / EVN ≤{' '}
                 {formatNum(site.nguong_lech_pct, 1)}%
               </p>
             </div>
@@ -427,9 +426,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 <span className="font-mono font-semibold">
                   {latestRejected ? formatDateTimeVn(latestRejected.server_received_at) : '—'}
                 </span>{' '}
-                ·{' '}
-                {latestRejected?.reject_reason ||
-                  'Chữ ký thiết bị không khớp, bản ghi không được ghi vào kho.'}
+                · {latestRejected?.reject_reason || 'Sai chữ ký thiết bị.'}
               </p>
               <button
                 type="button"
@@ -445,13 +442,13 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
               <div className="flex items-center gap-2 text-[13px] font-bold text-[#945804]">
                 <Flag className="w-4 h-4 shrink-0" />
                 {allFlaggedHours.length > 0
-                  ? `${allFlaggedHours.length} khung giờ bị gắn cờ`
-                  : 'Tất cả các giờ đã khớp nguồn'}
+                  ? `${allFlaggedHours.length} giờ bị gắn cờ`
+                  : 'Không có giờ gắn cờ'}
               </div>
               <p className="mt-1 text-[12px] text-[#5C3B09] leading-relaxed">
                 {allFlaggedHours.length > 0
-                  ? `Khung giờ ${flaggedLabelList}: không tự động đưa vào hồ sơ khi chưa đạt đối chiếu.`
-                  : 'Không còn khung giờ nào chờ giải trình.'}
+                  ? `${flaggedLabelList} — chưa đưa vào hồ sơ.`
+                  : 'Tất cả khung giờ đã qua đối chiếu.'}
               </p>
               {allFlaggedHours.length > 0 && (
                 <button
@@ -459,7 +456,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                   onClick={() => onNavigate('reconciliation')}
                   className="mt-2 text-[11.5px] font-semibold text-[#945804] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  {canEdit ? 'Mở Đối chiếu & Giải trình' : 'Xem chi tiết đối chiếu'}
+                  {canEdit ? 'Mở Đối chiếu nguồn' : 'Xem chi tiết'}
                   <ArrowRight className="w-3 h-3" />
                 </button>
               )}
@@ -480,18 +477,18 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 {!export_blocked ? (
                   <>
                     <FileCheck2 className="w-4 h-4 shrink-0" />
-                    Hồ sơ sẵn sàng xuất ({passedGates}/{totalGates} điều kiện đạt)
+                    Sẵn sàng xuất hồ sơ ({passedGates}/{totalGates})
                   </>
                 ) : (
                   <>
                     <Lock className="w-4 h-4 shrink-0" />
-                    Hồ sơ đang bị khóa ({passedGates}/{totalGates} điều kiện đạt)
+                    Đang khóa xuất ({passedGates}/{totalGates})
                   </>
                 )}
               </div>
               <p className="mt-1 text-[12px] text-[#32452A] leading-relaxed">
                 {!export_blocked
-                  ? 'Đạt cả 4 điều kiện: chuỗi SHA-256 toàn vẹn, biên bản EVN < 2%, mốc tròn giờ không trùng lặp và không có bất thường vật lý.'
+                  ? 'SHA-256 hợp lệ · EVN < 2% · Mốc tròn giờ · Không lỗi vật lý.'
                   : block_reason}
               </p>
               <button

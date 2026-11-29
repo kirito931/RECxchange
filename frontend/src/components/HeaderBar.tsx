@@ -65,12 +65,12 @@ export function HeaderBar({
               {chain_integrity.valid ? (
                 <>
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  SHA-256: Đạt chuẩn
+                  SHA-256: Hợp lệ
                 </>
               ) : (
                 <>
                   <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                  Chuỗi lỗi (#{chain_integrity.broken_indices.join(', #')})
+                  SHA-256: Lỗi (#{chain_integrity.broken_indices.join(', #')})
                 </>
               )}
             </span>

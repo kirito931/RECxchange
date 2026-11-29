@@ -200,9 +200,9 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
   </table>
 
   <div class="meta-box">
-    <div><strong>Kết quả kiểm tra chuỗi SHA-256:</strong> ĐẠT TOÀN VẸN (${escapeHtml(dossier.integrity.total_chain_records)} bản ghi) · <strong>Thời điểm xuất:</strong> ${escapeHtml(generatedVn)} (UTC+7)</div>
+    <div><strong>Chuỗi SHA-256:</strong> Hợp lệ (${escapeHtml(dossier.integrity.total_chain_records)} bản ghi) · <strong>Thời điểm xuất:</strong> ${escapeHtml(generatedVn)} (UTC+7)</div>
     <div><strong>Mã băm đầu chuỗi (Head Hash):</strong> <span class="mono">${escapeHtml(dossier.integrity.head_hash ?? 'N/A')}</span></div>
-    <div><strong>Đường dẫn kiểm toán chỉ đọc (Read-only):</strong> <span class="mono">${escapeHtml(auditUrl)}</span></div>
+    <div><strong>Đường dẫn kiểm toán chỉ đọc:</strong> <span class="mono">${escapeHtml(auditUrl)}</span></div>
   </div>
 </body>
 </html>`);

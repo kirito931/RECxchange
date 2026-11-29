@@ -239,12 +239,10 @@ export function DossierReportPage({
           <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
           <div className="text-[13px] space-y-1">
             <div className="font-bold">
-              HỒ SƠ BỊ KHÓA ({passedCount}/{gates.length || 4} ĐIỀU KIỆN ĐẠT) — KHÔNG THỂ XUẤT PDF /
-              CSV / JSON
+              Khóa xuất hồ sơ ({passedCount}/{gates.length || 4} điều kiện đạt)
             </div>
             <p className="text-[12.5px]">
-              {dossier.block_reason ||
-                'Chưa đạt đủ 4 điều kiện cổng kiểm tra hồ sơ. Vui lòng xử lý các mục báo đỏ bên dưới.'}
+              {dossier.block_reason || 'Chưa đạt đủ 4 điều kiện kiểm tra bên dưới.'}
             </p>
           </div>
         </div>
@@ -260,7 +258,7 @@ export function DossierReportPage({
               <ShieldCheck className="w-4 h-4 text-[#2A581B]" />
             )}
             <h3 className="text-[14.5px] font-bold text-[#1D251A]">
-              Cổng kiểm tra 4 điều kiện xuất hồ sơ — Kỳ {dossier.selected_period_label}
+              4 điều kiện xuất hồ sơ · Kỳ {dossier.selected_period_label}
             </h3>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -324,14 +322,15 @@ export function DossierReportPage({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1 max-w-3xl">
             <h2 className="text-[16px] font-bold text-[#1D251A]">
-              Bộ Hồ sơ Bằng chứng Điện sạch (Không phải chứng chỉ I-REC)
+              Hồ sơ bằng chứng điện sạch
             </h2>
             <div className="text-[12.5px] text-[#354430]">
               <strong>Mức dữ liệu:</strong> {dossier.metadata_disclosure.muc_du_lieu}
               <span className="mx-2 text-[#B9C8A5]">|</span>
-              <strong>Mức xác minh:</strong> {dossier.metadata_disclosure.muc_xac_minh}
+              <strong>Xác minh:</strong> {dossier.metadata_disclosure.muc_xac_minh}
             </div>
             <p className="text-[12px] text-[#556250]">
+              Hồ sơ đo đếm và đối chiếu sản lượng — không phải chứng chỉ I-REC.{' '}
               {dossier.metadata_disclosure.nguyen_tac_chong_tinh_hai_lan}
             </p>
           </div>
@@ -408,8 +407,8 @@ export function DossierReportPage({
             }`}
           >
             {isBlocked
-              ? 'Cảnh báo tuyên bố bị đình chỉ'
-              : 'Mẫu tuyên bố đề xuất cho nhãn hàng (cụ thể, có số liệu — tránh tuyên bố chung chung)'}
+              ? 'Tuyên bố tạm đình chỉ'
+              : 'Mẫu tuyên bố kèm số liệu đối chiếu'}
           </div>
           <p className="italic">"{dossier.metadata_disclosure.tuyen_bo_de_xuat}"</p>
         </div>
@@ -420,7 +419,7 @@ export function DossierReportPage({
         <div className="border-b border-[#E5ECD9] pb-3 flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-2xl">
             <h3 className="text-[15px] font-bold text-[#1D251A]">
-              Phần A · Báo cáo phát thải Scope 2 (Chỉ tính trên điện mua từ lưới — GHG Protocol)
+              Phần A · Phát thải Scope 2 (Điện mua lưới)
             </h3>
             <p className="text-[12px] text-[#556250] mt-0.5">{dossier.scope2.chu_thich}</p>
           </div>
@@ -464,7 +463,7 @@ export function DossierReportPage({
               </div>
               <div className="md:col-span-4">
                 <label className="block text-[11px] text-[#556250] mb-1">
-                  Mã chứng chỉ I-REC đã hủy (bắt buộc để tính chính thức)
+                  Mã chứng chỉ I-REC đã hủy
                 </label>
                 <input
                   type="text"
@@ -631,7 +630,7 @@ export function DossierReportPage({
         <div className="border-b border-[#E5ECD9] pb-2.5 flex items-center gap-2">
           <Sun className="w-4 h-4 text-[#E59A1A]" />
           <h3 className="text-[15px] font-bold text-[#1D251A]">
-            Phần B · Điện mặt trời tự phát tự dùng tại chỗ (Trình bày riêng ngoài Scope 2)
+            Phần B · Điện mặt trời tự dùng tại chỗ (Tách khỏi Scope 2)
           </h3>
         </div>
 
@@ -688,7 +687,7 @@ export function DossierReportPage({
               0 <span className="text-[13px] font-medium text-[#556250]">tấn CO₂</span>
             </div>
             <p className="mt-1 text-[11.5px] text-[#556250]">
-              Không tính vào Scope 2 (điện mua lưới) và đã tách bỏ hoàn toàn phần bán lên lưới.
+              Không tính vào Scope 2; phần bán lên lưới đã được tách riêng.
             </p>
           </div>
 
@@ -709,11 +708,10 @@ export function DossierReportPage({
       <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#CFDABC]">
           <h3 className="text-[15px] font-bold text-[#1D251A]">
-            Danh mục 6 giấy tờ Hồ sơ I-REC chuẩn hóa (RECxchange điền sẵn)
+            Danh mục 6 giấy tờ hồ sơ I-REC
           </h3>
           <p className="text-[12px] text-[#556250]">
-            RECxchange chuẩn bị sẵn bộ hồ sơ để nộp qua đơn vị đăng ký I-REC — không tự cấp hay xác
-            nhận chứng chỉ.
+            Chuẩn bị sẵn bộ hồ sơ để nộp qua đơn vị đăng ký I-REC.
           </p>
         </div>
         <div className="overflow-x-auto">

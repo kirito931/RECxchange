@@ -82,8 +82,8 @@ export function HourlyOutputPage({
       onRefresh();
       onNotify(
         nextEnabled
-          ? 'Đã bật Chế độ Demo "Bật đèn" — biểu đồ tự động cập nhật gói tin mỗi 5 giây.'
-          : 'Đã tắt Chế độ Demo.'
+          ? 'Đã bật Demo Mode (gửi gói mỗi 5 giây).'
+          : 'Đã tắt Demo Mode.'
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Lỗi cấu hình chế độ Demo', 'err');
@@ -104,10 +104,10 @@ export function HourlyOutputPage({
       onRefresh();
       const seqNum = outcome?.log?.seq ?? '';
       const labels = {
-        bulb_on_100w: `Gói #${seqNum} (tải đèn 100W · ký ECDSA hợp lệ) — điện tự dùng đã tăng!`,
-        bulb_on_200w: `Gói #${seqNum} (tải đèn 200W · ký ECDSA hợp lệ) — điện tự dùng tăng mạnh!`,
-        over_export_flag: `Gói #${seqNum} (phát ngược lưới > sản lượng Inverter) — đã gắn cờ báo đỏ vật lý!`,
-        forged_sig: `Gói giả #${seqNum} sai chữ ký ECDSA P-256 đã bị chặn & ghi vào nhật ký từ chối!`,
+        bulb_on_100w: `Gói #${seqNum} · Tải 100W · ECDSA hợp lệ`,
+        bulb_on_200w: `Gói #${seqNum} · Tải 200W · ECDSA hợp lệ`,
+        over_export_flag: `Gói #${seqNum} · Phát lưới > Inverter (gắn cờ vật lý)`,
+        forged_sig: `Gói #${seqNum} · Sai chữ ký ECDSA (đã từ chối)`,
       };
       onNotify(
         labels[scenario],
@@ -130,10 +130,10 @@ export function HourlyOutputPage({
               <Lightbulb className="w-4 h-4 text-[#C8820E] shrink-0" />
               <div>
                 <h2 className="text-[14px] font-bold text-[#1D251A]">
-                  Chế độ Demo Phần cứng Realtime — Kịch bản "Bật đèn thì điện tự dùng tăng"
+                  Demo phần cứng thời gian thực (ESP32-S3)
                 </h2>
                 <p className="text-[11.5px] text-[#556250]">
-                  Nhận gói tin mỗi 5 giây từ mạch ESP32-S3 hoặc kích hoạt trực tiếp bằng các nút kịch bản bên dưới.
+                  Chu kỳ 5 giây/gói · Bật tải để xem điện tự dùng thay đổi hoặc mô phỏng lỗi.
                 </p>
               </div>
             </div>
@@ -255,7 +255,7 @@ export function HourlyOutputPage({
                     Gói #{latestPoint.seq}
                   </div>
                   <div className="text-[12.5px] font-bold mt-1">
-                    {latestPoint.flagged ? 'BÁO ĐỎ: Bất thường vật lý' : 'Hợp lệ · Chữ ký ECDSA PASS'}
+                    {latestPoint.flagged ? 'Vượt giới hạn vật lý' : 'Hợp lệ · ECDSA'}
                   </div>
                 </div>
               </div>
@@ -312,10 +312,10 @@ export function HourlyOutputPage({
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#CFDABC] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-bold text-[#1D251A]">
-              Bảng dữ liệu chuẩn hóa theo giờ (12 trường chuẩn RECxchange)
+              Sản lượng đối chiếu theo giờ
             </h2>
             <p className="text-[12px] text-[#556250]">
-              Giờ Việt Nam (UTC+7), mốc tròn giờ · Công thức: Tự dùng = Tổng phát − Bán lưới
+              UTC+7, mốc tròn 1 giờ · Tự dùng = Tổng phát − Bán lưới
             </p>
           </div>
           <div className="flex items-center gap-2">

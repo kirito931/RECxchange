@@ -137,7 +137,7 @@ export async function processIncomingTelemetry(
 
     if (flagged) {
       physical_check_status = 'flagged';
-      physical_check_note = `Bất thường vật lý: phát ngược lưới (${Math.round(exportW)} W) vượt sản lượng Inverter (${inverterW} W)`;
+      physical_check_note = `Phát lưới (${Math.round(exportW)} W) > Inverter (${inverterW} W)`;
     } else {
       physical_check_note = `Hợp lệ · Tự dùng ${selfConsumedW} W / Inverter ${inverterW} W`;
     }
@@ -150,7 +150,7 @@ export async function processIncomingTelemetry(
       self_consumed_w: selfConsumedW,
       flagged,
       flag_reason: flagged
-        ? `Bất thường vật lý: Công suất phát lưới (${Math.round(exportW)} W) vượt sản lượng Inverter (${inverterW} W)!`
+        ? `Công suất phát lưới (${Math.round(exportW)} W) vượt công suất Inverter (${inverterW} W).`
         : null,
       seq: packet.seq,
       sig_verified: true,

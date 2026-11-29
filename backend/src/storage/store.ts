@@ -480,15 +480,14 @@ class RecxStore {
 
   public async resetToSeed(): Promise<{ ok: boolean; supabase_reset: boolean; note: string }> {
     let supabaseReset = false;
-    let note = 'Đã đặt lại kịch bản demo về 13 bản ghi chuẩn.';
+    let note = 'Đã đặt lại dữ liệu demo về 13 bản ghi gốc.';
 
     if (this.supabase) {
       const { error } = await this.supabase.rpc('reset_recxchange_demo');
       if (!error) {
         await this.seedSupabaseTables();
         supabaseReset = true;
-        note =
-          'Đã đặt lại sạch hoàn toàn cơ sở dữ liệu Supabase PostgreSQL về 13 bản ghi chuẩn (đã xóa mọi bản ghi thử nghiệm).';
+        note = 'Đã đặt lại Supabase PostgreSQL về 13 bản ghi gốc.';
       } else {
         note = `Không thể reset trên Supabase: ${error.message}. Hãy chạy lại file 002_monthly_bills_and_demo_reset.sql (bản v2.2 đã thêm WHERE true) trong Supabase SQL Editor.`;
         return { ok: false, supabase_reset: false, note };

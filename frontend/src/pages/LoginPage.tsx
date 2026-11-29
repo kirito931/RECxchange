@@ -111,7 +111,7 @@ export function LoginPage({
                   REC<span className="text-[#D98B0F]">x</span>change
                 </h1>
                 <p className="text-[12px] font-medium text-[#2E3E29]">
-                  Chọn vai trò &amp; đăng nhập cổng đối chiếu điện sạch
+                  Đăng nhập hệ thống đo đếm và đối chiếu điện sạch
                 </p>
               </div>
             </div>
@@ -122,7 +122,7 @@ export function LoginPage({
                   id="login-role-label"
                   className="block text-[12px] font-semibold text-[#152411] mb-1.5"
                 >
-                  Chọn vai trò đăng nhập (khóa quyền theo tài khoản)
+                  Vai trò đăng nhập
                 </p>
                 <div
                   role="group"
@@ -215,7 +215,7 @@ export function LoginPage({
                 disabled={submitting}
                 className="w-full py-2.5 text-[13.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[8px] shadow-md shadow-[#1D3E12]/25 inline-flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60"
               >
-                {submitting ? 'Đang xác thực...' : 'Đăng nhập vào bảng điều khiển'}
+                {submitting ? 'Đang xác thực...' : 'Đăng nhập'}
                 <ArrowRight className="w-4 h-4 text-[#F2A922]" />
               </button>
             </form>
@@ -246,9 +246,9 @@ export function LoginPage({
           <div className="bg-white/45 border-t border-white/60 px-5 sm:px-6 py-2.5 flex items-center justify-between text-[11px] font-medium text-[#283923]">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-[#2A581B]" />
-              Xác thực phiên ký số · Phân quyền 4 nhóm
+              Phiên ký số · 4 nhóm quyền
             </span>
-            <span className="font-mono font-semibold text-[#1E4412]">v3.1.1</span>
+            <span className="font-mono font-semibold text-[#1E4412]">v3.2</span>
           </div>
         </div>
       </div>
