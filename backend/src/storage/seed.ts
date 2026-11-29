@@ -13,6 +13,7 @@ import type {
   Device,
   HashAnchor,
   HourlyRecord,
+  IssueReport,
   MonthlyBillSummary,
   RawTelemetryLog,
   Site,
@@ -29,6 +30,7 @@ export interface StoreSnapshot {
   access_audit_logs: AccessAuditLog[];
   monthly_bill: MonthlyBillSummary;
   monthly_bills_by_period: Record<string, MonthlyBillSummary>;
+  issue_reports: IssueReport[];
   demo_mode: DemoModeState;
   tampered_simulation: {
     active: boolean;
@@ -303,6 +305,7 @@ export function createSeedSnapshot(): StoreSnapshot {
     monthly_bills_by_period: {
       '2026-01': monthly_bill,
     },
+    issue_reports: [],
     demo_mode,
     tampered_simulation: {
       active: false,

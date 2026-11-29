@@ -22,6 +22,11 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AdminOperationsHome,
+  VerificationHome,
+  getIotGatewayStatus,
+} from '../components/RoleHomeViews';
+import {
   ROLE_META,
   formatDateTimeVn,
   formatDateVn,
@@ -31,16 +36,54 @@ import {
   recordStatusDisplay,
 } from '../lib/format';
 import { translateBlockReason, translateRejectReason, useI18n } from '../lib/i18n';
-import type { DashboardPayload, NavTab, UserRole } from '../types/recx';
+import type { DashboardPayload, IssueReportPrefill, NavTab, UserRole } from '../types/recx';
 
 interface OverviewPageProps {
   dashboard: DashboardPayload;
   role: UserRole;
   onNavigate: (tab: NavTab) => void;
+  onRefresh: () => void;
+  onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+  onOpenReportModal: (prefill?: IssueReportPrefill) => void;
 }
 
-export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps) {
+export function OverviewPage({
+  dashboard,
+  role,
+  onNavigate,
+  onRefresh,
+  onNotify,
+  onOpenReportModal,
+}: OverviewPageProps) {
   const { lang, t } = useI18n();
+
+  if (role === 'quan_tri') {
+    return (
+      <AdminOperationsHome
+        dashboard={dashboard}
+        role={role}
+        onNavigate={onNavigate}
+        onRefresh={onRefresh}
+        onNotify={onNotify}
+        onOpenReportModal={onOpenReportModal}
+      />
+    );
+  }
+
+  if (role === 'kiem_toan_vien' || role === 'don_vi_dang_ky') {
+    return (
+      <VerificationHome
+        dashboard={dashboard}
+        role={role}
+        onNavigate={onNavigate}
+        onRefresh={onRefresh}
+        onNotify={onNotify}
+        onOpenReportModal={onOpenReportModal}
+      />
+    );
+  }
+
+  const iotStatus = getIotGatewayStatus(dashboard, lang);
   const {
     kpis,
     effective_hourly,
@@ -141,6 +184,53 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
 
   return (
     <div className="space-y-5">
+      {/* Dải vận hành nhanh cho Nhà máy: Tình trạng hồ sơ + Việc cần làm + Trạng thái thiết bị IoT trung thực */}
+      <div className="bg-white border border-[#CFDABC] rounded-[4px] p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 text-[12px]">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <span
+            className={`font-semibold px-2.5 py-1 rounded-[3px] border ${
+              export_blocked
+                ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
+                : 'bg-[#EEF4E4] text-[#2A581B] border-[#B8D496]'
+            }`}
+          >
+            {t(`Hồ sơ: ${passedGates}/${totalGates} điều kiện đạt`, `Dossier: ${passedGates}/${totalGates} checks passed`)}
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-[#354430]">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                iotStatus.live ? 'bg-[#4E9A1E]' : 'bg-[#E59A1A]'
+              }`}
+            />
+            <strong>IoT:</strong> {iotStatus.label}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {allFlaggedHours.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('reconciliation')}
+              className="px-2.5 py-1 text-[11.5px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#945804] border border-[#E5C17A] rounded-[4px] cursor-pointer"
+            >
+              {t(`Xử lý ${allFlaggedHours.length} giờ gắn cờ`, `Resolve ${allFlaggedHours.length} flagged`)}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              onOpenReportModal({
+                category: 'thiet_bi',
+                ref_type: 'telemetry',
+                ref_label: iotStatus.detail,
+              })
+            }
+            className="px-2.5 py-1 text-[11.5px] font-semibold bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[4px] cursor-pointer"
+          >
+            {t('Báo sự cố', 'Report issue')}
+          </button>
+        </div>
+      </div>
+
       {export_blocked && (
         <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-[13px] text-[#A8271E]">

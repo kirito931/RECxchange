@@ -2,10 +2,43 @@ export type UserRole = 'nha_may' | 'don_vi_dang_ky' | 'kiem_toan_vien' | 'quan_t
 
 export type NavTab =
   | 'overview'
+  | 'inbox'
   | 'hourly'
   | 'reconciliation'
   | 'tamper'
   | 'dossier';
+
+export type IssueCategory = 'so_lieu' | 'thiet_bi' | 'ho_so' | 'khac';
+export type IssueSeverity = 'thap' | 'trung_binh' | 'cao';
+export type IssueStatus = 'moi' | 'dang_xu_ly' | 'da_xong';
+export type IssueRefType = 'hourly_record' | 'telemetry' | 'dossier' | 'general';
+
+export interface IssueReport {
+  id: number;
+  site_id: string;
+  reporter_role: UserRole | 'audit_link';
+  reporter_name: string;
+  reporter_email: string | null;
+  category: IssueCategory;
+  severity: IssueSeverity;
+  description: string;
+  ref_type: IssueRefType;
+  ref_label: string | null;
+  ref_hash: string | null;
+  status: IssueStatus;
+  admin_reply: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IssueReportPrefill {
+  category?: IssueCategory;
+  severity?: IssueSeverity;
+  ref_type?: IssueRefType;
+  ref_label?: string | null;
+  ref_hash?: string | null;
+  description?: string;
+}
 
 export interface AuthSession {
   token: string;
@@ -211,6 +244,8 @@ export interface DashboardPayload {
   demo_mode: DemoModeState;
   audit_links: AuditLink[];
   access_audit_logs: AccessAuditLog[];
+  issue_reports?: IssueReport[];
+  open_issues_count?: number;
 }
 
 export interface AntiTamper201010Result {

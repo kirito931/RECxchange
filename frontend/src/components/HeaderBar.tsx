@@ -1,6 +1,15 @@
-import { Download, Lock, Menu, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  Download,
+  Inbox,
+  Lock,
+  Menu,
+  MessageSquarePlus,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import { translateBlockReason, translateRoleShort, translateSiteName, useI18n } from '../lib/i18n';
-import type { DashboardPayload, UserRole } from '../types/recx';
+import type { DashboardPayload, IssueReportPrefill, UserRole } from '../types/recx';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface HeaderBarProps {
@@ -10,6 +19,8 @@ interface HeaderBarProps {
   onExportDossier: () => void;
   onRefresh: () => void;
   onOpenMobileMenu: () => void;
+  onOpenReportModal: (prefill?: IssueReportPrefill) => void;
+  onOpenInbox: () => void;
   loading: boolean;
 }
 
@@ -20,6 +31,8 @@ export function HeaderBar({
   onExportDossier,
   onRefresh,
   onOpenMobileMenu,
+  onOpenReportModal,
+  onOpenInbox,
   loading,
 }: HeaderBarProps) {
   const { lang, t } = useI18n();
@@ -27,6 +40,7 @@ export function HeaderBar({
   const exportBlocked = dashboard.export_blocked || !chain_integrity.valid;
   const passedGates = (dashboard.readiness_gates || []).filter((g) => g.passed).length;
   const totalGates = (dashboard.readiness_gates || []).length || 4;
+  const openIssues = dashboard.open_issues_count ?? 0;
 
   return (
     <header className="no-print sticky top-0 z-20 bg-white/86 backdrop-blur-md border-b border-[#CFDABC]/75 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -98,6 +112,33 @@ export function HeaderBar({
 
       <div className="flex items-center gap-2 shrink-0">
         <LanguageSwitcher variant="default" compact />
+
+        {role === 'quan_tri' ? (
+          <button
+            type="button"
+            onClick={onOpenInbox}
+            title={t('Mở Hộp thư sự cố', 'Open Issue Inbox')}
+            className="px-2.5 sm:px-3 py-2 text-[12px] font-semibold bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <Inbox className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t('Hộp thư', 'Inbox')}</span>
+            {openIssues > 0 && (
+              <span className="px-1.5 py-0.2 bg-[#C8372D] text-white text-[10.5px] rounded-[3px] font-mono">
+                {openIssues}
+              </span>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onOpenReportModal()}
+            title={t('Báo cáo sự cố hoặc gửi câu hỏi cho Quản trị', 'Report issue or question to Admin')}
+            className="px-2.5 sm:px-3 py-2 text-[12px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#945804] border border-[#E5C17A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t('Báo vấn đề', 'Report issue')}</span>
+          </button>
+        )}
 
         <button
           type="button"

@@ -76,6 +76,20 @@ export function openPrintableDossierPdf(dossier: DossierReport, lang: Lang = 'vi
     .map((r) => {
       const included = r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
       const st = recordStatusDisplay(r, lang);
+      const explainDetails =
+        r.adjustment_reason || r.evidence_note
+          ? `<div style="margin-top:3px;font-size:9.5px;color:#455540;">${
+              r.adjustment_reason
+                ? `<strong>${isEn ? 'Reason:' : 'Lý do:'}</strong> ${escapeHtml(r.adjustment_reason)}`
+                : ''
+            }${
+              r.adjustment_reason && r.evidence_note ? ' · ' : ''
+            }${
+              r.evidence_note
+                ? `<strong>${isEn ? 'Evidence:' : 'Bằng chứng:'}</strong> ${escapeHtml(r.evidence_note)}`
+                : ''
+            }</div>`
+          : '';
       return `
       <tr class="${included ? '' : 'excluded'}">
         <td>${escapeHtml(formatDateVn(r.bat_dau))}</td>
@@ -85,7 +99,7 @@ export function openPrintableDossierPdf(dossier: DossierReport, lang: Lang = 'vi
         <td class="num">${escapeHtml(formatNum(r.giam_sat_ban_luoi_kwh, 1, lang))}</td>
         <td class="num bold">${escapeHtml(formatNum(r.tu_dung_kwh, 1, lang))}</td>
         <td class="num">${escapeHtml(formatNum(r.mua_luoi_kwh, 1, lang))}</td>
-        <td>${escapeHtml(st.label)}</td>
+        <td>${escapeHtml(st.label)}${explainDetails}</td>
         <td><strong>${included ? (isEn ? 'Included' : 'Tính vào') : isEn ? 'Excluded' : 'Loại trừ'}</strong></td>
         <td class="mono">${escapeHtml(r.record_hash.slice(0, 12))}…</td>
       </tr>`;

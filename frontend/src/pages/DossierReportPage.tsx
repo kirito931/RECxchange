@@ -1137,12 +1137,26 @@ export function DossierReportPage({
                           <td className="p-1.5 text-right tabular-nums">
                             {formatNum(r.mua_luoi_kwh, 1, lang)}
                           </td>
-                          <td className="p-1.5 whitespace-nowrap">
+                          <td className="p-1.5">
                             <span
-                              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border ${st.badgeClass}`}
+                              className={`inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap ${st.badgeClass}`}
                             >
                               {st.label}
                             </span>
+                            {(r.adjustment_reason || r.evidence_note) && (
+                              <div className="mt-1 text-[10px] text-[#455540] leading-snug max-w-[220px]">
+                                {r.adjustment_reason && (
+                                  <div>
+                                    <strong>{t('Lý do:', 'Reason:')}</strong> {r.adjustment_reason}
+                                  </div>
+                                )}
+                                {r.evidence_note && (
+                                  <div className="text-[#2A581B]">
+                                    <strong>{t('Bằng chứng:', 'Evidence:')}</strong> {r.evidence_note}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="p-1.5 whitespace-nowrap font-semibold text-[10.5px]">
                             {included ? (

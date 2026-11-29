@@ -20,13 +20,19 @@ import {
   formatNum,
 } from '../lib/format';
 import { translatePhysicalNote, translateRejectReason, useI18n } from '../lib/i18n';
-import type { AntiTamper201010Result, DashboardPayload, UserRole } from '../types/recx';
+import type {
+  AntiTamper201010Result,
+  DashboardPayload,
+  IssueReportPrefill,
+  UserRole,
+} from '../types/recx';
 
 interface TamperLogPageProps {
   dashboard: DashboardPayload;
   role: UserRole;
   onRefresh: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+  onOpenReportModal: (prefill?: IssueReportPrefill) => void;
 }
 
 export function TamperLogPage({
@@ -34,6 +40,7 @@ export function TamperLogPage({
   role,
   onRefresh,
   onNotify,
+  onOpenReportModal,
 }: TamperLogPageProps) {
   const { lang, t } = useI18n();
   const isAdmin = role === 'quan_tri';
@@ -566,19 +573,39 @@ export function TamperLogPage({
                       )}
                     </td>
                     <td className="py-2 px-3">
-                      {isSkipped ? (
-                        <span className="text-[#7D8C75] text-[11.5px]">
-                          — {t('Bỏ qua (sai chữ ký)', 'Skipped (rejected signature)')}
-                        </span>
-                      ) : isPhysFlagged ? (
-                        <span className="inline-block px-2 py-0.5 text-[11px] font-semibold bg-[#FDF0EF] text-[#A8271E] border border-[#E4A19C] rounded-[3px]">
-                          ⚑ {translatePhysicalNote(log.physical_check_note, lang)}
-                        </span>
-                      ) : (
-                        <span className="text-[#2A581B] text-[11.5px]">
-                          ✓ {translatePhysicalNote(log.physical_check_note, lang)}
-                        </span>
-                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          {isSkipped ? (
+                            <span className="text-[#7D8C75] text-[11.5px]">
+                              — {t('Bỏ qua (sai chữ ký)', 'Skipped (rejected signature)')}
+                            </span>
+                          ) : isPhysFlagged ? (
+                            <span className="inline-block px-2 py-0.5 text-[11px] font-semibold bg-[#FDF0EF] text-[#A8271E] border border-[#E4A19C] rounded-[3px]">
+                              ⚑ {translatePhysicalNote(log.physical_check_note, lang)}
+                            </span>
+                          ) : (
+                            <span className="text-[#2A581B] text-[11.5px]">
+                              ✓ {translatePhysicalNote(log.physical_check_note, lang)}
+                            </span>
+                          )}
+                        </div>
+                        {!isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenReportModal({
+                                category: 'thiet_bi',
+                                severity: isRejected || isPhysFlagged ? 'cao' : 'thap',
+                                ref_type: 'telemetry',
+                                ref_label: `${log.dev_id} seq #${log.seq} (${formatDateTimeVn(log.server_received_at)})`,
+                              })
+                            }
+                            className="text-[10.5px] font-semibold text-[#556250] hover:text-[#2A581B] whitespace-nowrap cursor-pointer"
+                          >
+                            {t('Báo sự cố', 'Report')}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

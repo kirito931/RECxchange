@@ -455,6 +455,20 @@ export function HourlyOutputPage({
                       >
                         {st.label}
                       </span>
+                      {(r.adjustment_reason || r.evidence_note) && (
+                        <div className="mt-1 text-[11px] text-[#455540] leading-snug max-w-[260px]">
+                          {r.adjustment_reason && (
+                            <div>
+                              <strong>{t('Lý do:', 'Reason:')}</strong> {r.adjustment_reason}
+                            </div>
+                          )}
+                          {r.evidence_note && (
+                            <div className="text-[#2A581B]">
+                              <strong>{t('Bằng chứng:', 'Evidence:')}</strong> {r.evidence_note}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );

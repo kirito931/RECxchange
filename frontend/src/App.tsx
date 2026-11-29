@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
+import { IssueReportModal } from './components/IssueReportModal';
 import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { Sidebar } from './components/Sidebar';
 import { api } from './lib/api';
@@ -9,12 +10,19 @@ import { openPrintableDossierPdf } from './lib/pdfExport';
 import { AuditReadOnlyPage } from './pages/AuditReadOnlyPage';
 import { DossierReportPage } from './pages/DossierReportPage';
 import { HourlyOutputPage } from './pages/HourlyOutputPage';
+import { IssueInboxPage } from './pages/IssueInboxPage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReconciliationPage } from './pages/ReconciliationPage';
 import { TamperLogPage } from './pages/TamperLogPage';
-import type { AuthSession, DashboardPayload, NavTab, UserRole } from './types/recx';
+import type {
+  AuthSession,
+  DashboardPayload,
+  IssueReportPrefill,
+  NavTab,
+  UserRole,
+} from './types/recx';
 
 const VALID_ROLES: UserRole[] = ['nha_may', 'don_vi_dang_ky', 'kiem_toan_vien', 'quan_tri'];
 
@@ -165,6 +173,13 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   const [error, setError] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
+  const [issueModalOpen, setIssueModalOpen] = useState(false);
+  const [issuePrefill, setIssuePrefill] = useState<IssueReportPrefill | null>(null);
+
+  const openReportModal = useCallback((prefill?: IssueReportPrefill) => {
+    setIssuePrefill(prefill || null);
+    setIssueModalOpen(true);
+  }, []);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
       const saved = Number(window.localStorage.getItem('recx_sidebar_width'));
@@ -354,6 +369,8 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
             onExportDossier={handleQuickExport}
             onRefresh={() => void fetchDashboard()}
             onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            onOpenReportModal={openReportModal}
+            onOpenInbox={() => setActiveTab('inbox')}
             loading={loading}
           />
         )}
@@ -399,7 +416,23 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
           ) : (
             <>
               {activeTab === 'overview' && (
-                <OverviewPage dashboard={dashboard} role={role} onNavigate={setActiveTab} />
+                <OverviewPage
+                  dashboard={dashboard}
+                  role={role}
+                  onNavigate={setActiveTab}
+                  onRefresh={() => void fetchDashboard()}
+                  onNotify={notify}
+                  onOpenReportModal={openReportModal}
+                />
+              )}
+              {activeTab === 'inbox' && (
+                <IssueInboxPage
+                  dashboard={dashboard}
+                  role={role}
+                  onRefresh={() => void fetchDashboard()}
+                  onNotify={notify}
+                  onOpenReportModal={openReportModal}
+                />
               )}
               {activeTab === 'hourly' && (
                 <HourlyOutputPage
@@ -415,6 +448,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
                   role={role}
                   onRefresh={() => void fetchDashboard()}
                   onNotify={notify}
+                  onOpenReportModal={openReportModal}
                 />
               )}
               {activeTab === 'tamper' && (
@@ -423,6 +457,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
                   role={role}
                   onRefresh={() => void fetchDashboard()}
                   onNotify={notify}
+                  onOpenReportModal={openReportModal}
                 />
               )}
               {activeTab === 'dossier' && (
@@ -438,6 +473,21 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
         </main>
         </div>
       </div>
+
+      <IssueReportModal
+        open={issueModalOpen}
+        prefill={issuePrefill}
+        onClose={() => setIssueModalOpen(false)}
+        onSubmitted={(rep) => {
+          void fetchDashboard();
+          notify(
+            t(
+              `Đã gửi báo cáo #${rep.id} tới Hộp thư Quản trị.`,
+              `Issue report #${rep.id} sent to Admin Inbox.`
+            )
+          );
+        }}
+      />
     </div>
   );
 }

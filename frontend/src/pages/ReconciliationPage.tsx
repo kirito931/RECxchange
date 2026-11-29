@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   CheckCircle2,
   FileSpreadsheet,
   Flag,
@@ -10,13 +11,14 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { ROLE_META, formatDateVn, formatHourRange, formatNum, statusMeta } from '../lib/format';
 import { translateBillNote, translateFlagReason, useI18n } from '../lib/i18n';
-import type { DashboardPayload, UserRole } from '../types/recx';
+import type { DashboardPayload, IssueReportPrefill, UserRole } from '../types/recx';
 
 interface ReconciliationPageProps {
   dashboard: DashboardPayload;
   role: UserRole;
   onRefresh: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+  onOpenReportModal: (prefill?: IssueReportPrefill) => void;
 }
 
 const SAMPLE_EVN_CSV = `bat_dau,ket_thuc,tong_phat_kwh,ban_luoi_kwh,mua_luoi_kwh,giam_sat_ban_luoi_kwh,nguon_tong_phat,nguon_ban_luoi
@@ -42,6 +44,7 @@ export function ReconciliationPage({
   role,
   onRefresh,
   onNotify,
+  onOpenReportModal,
 }: ReconciliationPageProps) {
   const { lang, t } = useI18n();
   const canEdit = ROLE_META[role].canEdit;
@@ -500,6 +503,24 @@ export function ReconciliationPage({
                           <li key={i}>{translateFlagReason(msg, lang)}</li>
                         ))}
                       </ul>
+                      {!isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenReportModal({
+                              category: 'so_lieu',
+                              severity: r.trang_thai === 'bat_thuong_vat_ly' ? 'cao' : 'trung_binh',
+                              ref_type: 'hourly_record',
+                              ref_label: `#${r.chain_index} · ${formatDateVn(r.bat_dau)} ${formatHourRange(r.bat_dau, r.ket_thuc)}`,
+                              ref_hash: r.record_hash,
+                            })
+                          }
+                          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#556250] hover:text-[#2A581B] cursor-pointer"
+                        >
+                          <AlertCircle className="w-3 h-3" />
+                          {t('Báo vấn đề với giờ này', 'Report issue on this hour')}
+                        </button>
+                      )}
                     </div>
 
                     {r.trang_thai === 'co_lech_nguon' && isFactory && (

@@ -363,6 +363,31 @@ test('Bảo mật API v3.1: chặn email lạ leo quyền quan_tri, khóa device
     });
     assert.equal(store.getAuditLink(expiredToken), undefined);
     snap.audit_links.pop();
+
+    // 5. Issue reporting RBAC: POST /issues không token -> 401; PATCH /issues/1 với nha_may -> 403; audit link sai -> 404
+    const unauthIssue = await fetch(`${baseUrl}/issues`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: 'so_lieu', severity: 'cao', description: 'Test unauth issue' }),
+    });
+    assert.equal(unauthIssue.status, 401);
+
+    const factoryPatchIssue = await fetch(`${baseUrl}/issues/1`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${factoryToken}`,
+      },
+      body: JSON.stringify({ status: 'da_xong' }),
+    });
+    assert.equal(factoryPatchIssue.status, 403);
+
+    const badAuditIssue = await fetch(`${baseUrl}/audit/nonexistent-token-xyz/issues`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: 'ho_so', severity: 'trung_binh', description: 'Bad link test' }),
+    });
+    assert.equal(badAuditIssue.status, 404);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

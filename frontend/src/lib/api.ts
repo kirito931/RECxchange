@@ -5,6 +5,11 @@ import type {
   DashboardPayload,
   DemoModeState,
   DossierReport,
+  IssueCategory,
+  IssueRefType,
+  IssueReport,
+  IssueSeverity,
+  IssueStatus,
   MonthlyBillSummary,
 } from '../types/recx';
 import { getAuthToken } from './auth';
@@ -208,4 +213,54 @@ export const api = {
     request<{ ok: boolean; supabase_reset: boolean; note: string }>('/admin/reset', {
       method: 'POST',
     }),
+
+  getIssues: () => request<{ issues: IssueReport[]; open_count: number }>('/issues'),
+
+  createIssue: (payload: {
+    category: IssueCategory;
+    severity: IssueSeverity;
+    description: string;
+    ref_type?: IssueRefType;
+    ref_label?: string | null;
+    ref_hash?: string | null;
+  }) =>
+    request<IssueReport>('/issues', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateIssue: (id: number, patch: { status?: IssueStatus; admin_reply?: string }) =>
+    request<IssueReport>(`/issues/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  createAuditIssue: async (
+    token: string,
+    payload: {
+      category: IssueCategory;
+      severity: IssueSeverity;
+      description: string;
+      ref_type?: IssueRefType;
+      ref_label?: string | null;
+      ref_hash?: string | null;
+    }
+  ) => {
+    const res = await fetch(`${API}/audit/${encodeURIComponent(token)}/issues`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = `Lỗi gửi báo cáo (${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.error) msg = body.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<IssueReport>;
+  },
 };

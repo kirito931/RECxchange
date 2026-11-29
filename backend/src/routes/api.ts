@@ -172,6 +172,19 @@ apiRouter.get('/dashboard', async (req, res) => {
     .slice(0, 50);
   const sortedAnchors = [...snap.hash_anchors].sort((a, b) => b.id - a.id);
 
+  const allIssues = store.getIssueReports();
+  const visibleIssues =
+    actor.role === 'quan_tri'
+      ? allIssues
+      : allIssues.filter(
+          (i) =>
+            i.reporter_email === actor.email ||
+            i.reporter_role === actor.role ||
+            ((actor.role === 'kiem_toan_vien' || actor.role === 'don_vi_dang_ky') &&
+              i.reporter_role === 'audit_link')
+        );
+  const openIssuesCount = visibleIssues.filter((i) => i.status !== 'da_xong').length;
+
   res.json({
     storage_mode: store.getStorageMode(),
     demo_reset_enabled: DEMO_RESET_ENABLED,
@@ -200,6 +213,8 @@ apiRouter.get('/dashboard', async (req, res) => {
     demo_mode: snap.demo_mode,
     audit_links: snap.audit_links,
     access_audit_logs: snap.access_audit_logs.slice(0, 30),
+    issue_reports: visibleIssues,
+    open_issues_count: openIssuesCount,
   });
 });
 
@@ -1054,6 +1069,122 @@ apiRouter.get('/audit/:token', async (req, res) => {
     raw_rejected_count: snap.raw_telemetry_logs.filter((l) => l.verification_status === 'rejected')
       .length,
   });
+});
+
+// Báo cáo vấn đề / sự cố dùng chung (Nhà máy, Đơn vị ĐK, Kiểm toán, Quản trị + Cổng kiểm toán chỉ đọc)
+const IssueCreateSchema = z.object({
+  category: z.enum(['so_lieu', 'thiet_bi', 'ho_so', 'khac']),
+  severity: z.enum(['thap', 'trung_binh', 'cao']).default('trung_binh'),
+  description: z.string().trim().min(5, 'Mô tả vấn đề cần tối thiểu 5 ký tự.').max(1500),
+  ref_type: z.enum(['hourly_record', 'telemetry', 'dossier', 'general']).optional(),
+  ref_label: z.string().trim().max(180).nullable().optional(),
+  ref_hash: z.string().trim().max(128).nullable().optional(),
+});
+
+apiRouter.get('/issues', async (req, res) => {
+  const actor = requireAuth(req, res);
+  if (!actor) return;
+  await store.syncFromSupabase();
+  const allIssues = store.getIssueReports();
+  const issues =
+    actor.role === 'quan_tri'
+      ? allIssues
+      : allIssues.filter(
+          (i) =>
+            i.reporter_email === actor.email ||
+            i.reporter_role === actor.role ||
+            ((actor.role === 'kiem_toan_vien' || actor.role === 'don_vi_dang_ky') &&
+              i.reporter_role === 'audit_link')
+        );
+  res.json({
+    issues,
+    open_count: issues.filter((i) => i.status !== 'da_xong').length,
+  });
+});
+
+apiRouter.post('/issues', async (req, res) => {
+  const actor = requireAuth(req, res);
+  if (!actor) return;
+  const parsed = IssueCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Nội dung báo cáo chưa hợp lệ.' });
+    return;
+  }
+  await store.syncFromSupabase();
+  const report = await store.createIssueReport({
+    reporter_role: actor.role,
+    reporter_name: `${actor.full_name} (${actor.email})`,
+    reporter_email: actor.email,
+    ...parsed.data,
+  });
+  await store.logAccess(
+    actor.role,
+    `${actor.full_name} (${actor.email})`,
+    'report_issue',
+    `#${report.id} [${report.category}] ${report.ref_label || report.description.slice(0, 60)}`
+  );
+  res.status(201).json(report);
+});
+
+apiRouter.patch('/issues/:id', async (req, res) => {
+  const actor = requireAuth(req, res, ['quan_tri']);
+  if (!actor) return;
+  const issueId = Number(req.params.id);
+  if (!Number.isInteger(issueId) || issueId <= 0) {
+    res.status(400).json({ error: 'Mã báo cáo không hợp lệ.' });
+    return;
+  }
+  const schema = z.object({
+    status: z.enum(['moi', 'dang_xu_ly', 'da_xong']).optional(),
+    admin_reply: z.string().trim().max(1500).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Tham số cập nhật không hợp lệ.' });
+    return;
+  }
+  try {
+    await store.syncFromSupabase();
+    const updated = await store.updateIssueReport(issueId, parsed.data);
+    await store.logAccess(
+      actor.role,
+      `${actor.full_name} (${actor.email})`,
+      'update_issue',
+      `#${updated.id} -> ${updated.status}`
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : 'Không tìm thấy báo cáo.' });
+  }
+});
+
+apiRouter.post('/audit/:token/issues', async (req, res) => {
+  await store.syncFromSupabase();
+  const link = store.getAuditLink(req.params.token);
+  if (!link) {
+    res.status(404).json({ error: 'Đường dẫn kiểm toán không tồn tại hoặc đã hết hạn.' });
+    return;
+  }
+  const parsed = IssueCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Nội dung báo cáo chưa hợp lệ.' });
+    return;
+  }
+  const reporterName = `Kiểm toán viên – ${link.label}`;
+  const report = await store.createIssueReport({
+    reporter_role: 'audit_link',
+    reporter_name: reporterName,
+    reporter_email: null,
+    ...parsed.data,
+  });
+  // Ghi trực tiếp vào sổ nhật ký truy cập để nhà máy không thể xóa câu hỏi kiểm toán
+  await store.logAccess(
+    'kiem_toan_vien',
+    reporterName,
+    'audit_report_issue',
+    `#${report.id} [${report.category}] ${report.ref_label || report.description.slice(0, 60)}`
+  );
+  res.status(201).json(report);
 });
 
 // Reset dữ liệu mẫu: CHỈ Quản trị & chỉ bật khi ENABLE_DEMO_RESET !== 'false' (có ghi nhật ký thao tác!)

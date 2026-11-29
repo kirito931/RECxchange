@@ -3,6 +3,7 @@ import {
   Clock,
   FileCheck2,
   GitCompareArrows,
+  Inbox,
   Lock,
   LogOut,
   Radio,
@@ -25,13 +26,39 @@ interface SidebarProps {
   widthPx: number;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; labelVi: string; labelEn: string; icon: typeof BarChart3 }> = [
-  { id: 'overview', labelVi: 'Tổng quan', labelEn: 'Overview', icon: BarChart3 },
-  { id: 'hourly', labelVi: 'Sản lượng theo giờ', labelEn: 'Hourly Output', icon: Clock },
-  { id: 'reconciliation', labelVi: 'Đối chiếu nguồn', labelEn: 'Reconciliation', icon: GitCompareArrows },
-  { id: 'tamper', labelVi: 'Nhật ký chống sửa', labelEn: 'Integrity Log', icon: ShieldCheck },
-  { id: 'dossier', labelVi: 'Hồ sơ & báo cáo', labelEn: 'Dossier & Reports', icon: FileCheck2 },
-];
+type NavItemDef = { id: NavTab; labelVi: string; labelEn: string; icon: typeof BarChart3 };
+
+function getNavItemsForRole(role: UserRole): NavItemDef[] {
+  if (role === 'quan_tri') {
+    return [
+      { id: 'overview', labelVi: 'Điều hành', labelEn: 'Operations', icon: BarChart3 },
+      { id: 'inbox', labelVi: 'Hộp thư sự cố', labelEn: 'Issue Inbox', icon: Inbox },
+      { id: 'tamper', labelVi: 'Nhật ký chống sửa', labelEn: 'Integrity Log', icon: ShieldCheck },
+      { id: 'reconciliation', labelVi: 'Đối chiếu nguồn', labelEn: 'Reconciliation', icon: GitCompareArrows },
+      { id: 'hourly', labelVi: 'Sản lượng theo giờ', labelEn: 'Hourly Output', icon: Clock },
+      { id: 'dossier', labelVi: 'Hồ sơ & báo cáo', labelEn: 'Dossier & Reports', icon: FileCheck2 },
+    ];
+  }
+  if (role === 'kiem_toan_vien' || role === 'don_vi_dang_ky') {
+    return [
+      { id: 'overview', labelVi: 'Kiểm chứng', labelEn: 'Verification', icon: ShieldCheck },
+      { id: 'tamper', labelVi: 'Nhật ký chống sửa', labelEn: 'Integrity Log', icon: BarChart3 },
+      { id: 'dossier', labelVi: 'Hồ sơ & báo cáo', labelEn: 'Dossier & Reports', icon: FileCheck2 },
+      { id: 'hourly', labelVi: 'Sản lượng theo giờ', labelEn: 'Hourly Output', icon: Clock },
+      { id: 'reconciliation', labelVi: 'Đối chiếu nguồn', labelEn: 'Reconciliation', icon: GitCompareArrows },
+      { id: 'inbox', labelVi: 'Báo cáo đã gửi', labelEn: 'My Reports', icon: Inbox },
+    ];
+  }
+  // Nhà máy (khách hàng): Vận hành -> Đối chiếu -> Hồ sơ -> Sản lượng -> Nhật ký -> Báo cáo sự cố
+  return [
+    { id: 'overview', labelVi: 'Tổng quan', labelEn: 'Overview', icon: BarChart3 },
+    { id: 'reconciliation', labelVi: 'Đối chiếu nguồn', labelEn: 'Reconciliation', icon: GitCompareArrows },
+    { id: 'dossier', labelVi: 'Hồ sơ & báo cáo', labelEn: 'Dossier & Reports', icon: FileCheck2 },
+    { id: 'hourly', labelVi: 'Sản lượng theo giờ', labelEn: 'Hourly Output', icon: Clock },
+    { id: 'tamper', labelVi: 'Nhật ký chống sửa', labelEn: 'Integrity Log', icon: ShieldCheck },
+    { id: 'inbox', labelVi: 'Báo cáo sự cố', labelEn: 'Issue Reports', icon: Inbox },
+  ];
+}
 
 export function Sidebar({
   activeTab,
@@ -48,7 +75,9 @@ export function Sidebar({
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const flaggedCount = dashboard?.kpis.gio_bi_gan_co ?? 0;
   const rejectedCount = dashboard?.kpis.ban_ghi_bi_tu_choi ?? 0;
+  const openIssuesCount = dashboard?.open_issues_count ?? 0;
   const chainValid = dashboard?.chain_integrity.valid ?? true;
+  const navItems = getNavItemsForRole(role);
 
   useEffect(() => {
     if (!confirmLogoutOpen) return;
@@ -105,7 +134,7 @@ export function Sidebar({
       </div>
 
       <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           return (
@@ -123,6 +152,11 @@ export function Sidebar({
                 <Icon className="w-4 h-4 shrink-0 opacity-90" />
                 <span className="truncate">{lang === 'en' ? item.labelEn : item.labelVi}</span>
               </span>
+              {item.id === 'inbox' && openIssuesCount > 0 && (
+                <span className="px-1.5 py-0.5 text-[11px] font-semibold bg-[#C8372D] text-white rounded-[4px] tabular-nums shrink-0">
+                  {openIssuesCount}
+                </span>
+              )}
               {item.id === 'reconciliation' && flaggedCount > 0 && (
                 <span className="px-1.5 py-0.5 text-[11px] font-semibold bg-[#E59A1A] text-[#1D251A] rounded-[4px] tabular-nums shrink-0">
                   {flaggedCount}

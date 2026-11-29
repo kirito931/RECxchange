@@ -21,9 +21,15 @@ import type {
   HashAnchor,
   HourlyRecord,
   HourlyRecordCore,
+  IssueCategory,
+  IssueRefType,
+  IssueReport,
+  IssueSeverity,
+  IssueStatus,
   MonthlyBillSummary,
   RawTelemetryLog,
   Site,
+  UserRole,
 } from '../types.js';
 import { createSeedSnapshot, type StoreSnapshot } from './seed.js';
 
@@ -162,6 +168,8 @@ class RecxStore {
             savedBillDocNo = String(row.value.so_bien_ban_evn);
           } else if (row.key === 'monthly_bills_by_period' && row.value && typeof row.value === 'object') {
             savedBillsByPeriod = row.value as Record<string, MonthlyBillSummary>;
+          } else if (row.key === 'issue_reports' && Array.isArray(row.value)) {
+            this.state.issue_reports = row.value as IssueReport[];
           }
         }
       }
@@ -450,6 +458,7 @@ class RecxStore {
       }),
       this.saveRuntimeKey('monthly_bill_doc', { so_bien_ban_evn: seed.monthly_bill.so_bien_ban_evn }),
       this.saveRuntimeKey('monthly_bills_by_period', seed.monthly_bills_by_period),
+      this.saveRuntimeKey('issue_reports', seed.issue_reports),
       this.saveRuntimeKey('demo_mode', seed.demo_mode),
       this.saveRuntimeKey('tampered_simulation', seed.tampered_simulation),
     ]);
@@ -927,6 +936,81 @@ class RecxStore {
       await this.supabase.from('audit_links').insert(link);
     }
     return link;
+  }
+
+  public getIssueReports(): IssueReport[] {
+    if (!Array.isArray(this.state.issue_reports)) {
+      this.state.issue_reports = [];
+    }
+    return [...this.state.issue_reports].sort((a, b) => b.id - a.id);
+  }
+
+  public async createIssueReport(input: {
+    reporter_role: UserRole | 'audit_link';
+    reporter_name: string;
+    reporter_email: string | null;
+    category: IssueCategory;
+    severity: IssueSeverity;
+    description: string;
+    ref_type?: IssueRefType;
+    ref_label?: string | null;
+    ref_hash?: string | null;
+  }): Promise<IssueReport> {
+    if (!Array.isArray(this.state.issue_reports)) {
+      this.state.issue_reports = [];
+    }
+    const nextId =
+      this.state.issue_reports.length > 0
+        ? Math.max(...this.state.issue_reports.map((r) => r.id)) + 1
+        : 1;
+    const now = new Date().toISOString();
+    const report: IssueReport = {
+      id: nextId,
+      site_id: this.state.site.ma_he,
+      reporter_role: input.reporter_role,
+      reporter_name: input.reporter_name,
+      reporter_email: input.reporter_email,
+      category: input.category,
+      severity: input.severity,
+      description: input.description.trim(),
+      ref_type: input.ref_type || 'general',
+      ref_label: input.ref_label?.trim() || null,
+      ref_hash: input.ref_hash?.trim() || null,
+      status: 'moi',
+      admin_reply: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.state.issue_reports.unshift(report);
+    if (this.state.issue_reports.length > 200) {
+      this.state.issue_reports = this.state.issue_reports.slice(0, 200);
+    }
+    this.persistLocal();
+    await this.saveRuntimeKey('issue_reports', this.state.issue_reports);
+    this.emit('issue_updated', report);
+    return report;
+  }
+
+  public async updateIssueReport(
+    id: number,
+    patch: { status?: IssueStatus; admin_reply?: string }
+  ): Promise<IssueReport> {
+    if (!Array.isArray(this.state.issue_reports)) {
+      this.state.issue_reports = [];
+    }
+    const target = this.state.issue_reports.find((r) => r.id === id);
+    if (!target) {
+      throw new Error(`Không tìm thấy báo cáo sự cố #${id}.`);
+    }
+    if (patch.status) target.status = patch.status;
+    if (patch.admin_reply !== undefined) {
+      target.admin_reply = patch.admin_reply.trim() || null;
+    }
+    target.updated_at = new Date().toISOString();
+    this.persistLocal();
+    await this.saveRuntimeKey('issue_reports', this.state.issue_reports);
+    this.emit('issue_updated', target);
+    return target;
   }
 
   public getAuditLink(token: string): AuditLink | undefined {
