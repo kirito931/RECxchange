@@ -13,12 +13,21 @@ export type IssueSeverity = 'thap' | 'trung_binh' | 'cao';
 export type IssueStatus = 'moi' | 'dang_xu_ly' | 'da_xong';
 export type IssueRefType = 'hourly_record' | 'telemetry' | 'dossier' | 'general';
 
+export interface IssueComment {
+  id: number;
+  author_role: UserRole | 'audit_link';
+  author_name: string;
+  body: string;
+  created_at: string;
+}
+
 export interface IssueReport {
   id: number;
   site_id: string;
   reporter_role: UserRole | 'audit_link';
   reporter_name: string;
   reporter_email: string | null;
+  audit_link_token?: string | null;
   category: IssueCategory;
   severity: IssueSeverity;
   description: string;
@@ -27,6 +36,7 @@ export interface IssueReport {
   ref_hash: string | null;
   status: IssueStatus;
   admin_reply: string | null;
+  comments?: IssueComment[];
   created_at: string;
   updated_at: string;
 }

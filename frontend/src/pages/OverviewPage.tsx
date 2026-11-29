@@ -7,6 +7,7 @@ import {
   FileCheck2,
   Flag,
   Lock,
+  MessageSquare,
   ShieldX,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -42,6 +43,7 @@ interface OverviewPageProps {
   dashboard: DashboardPayload;
   role: UserRole;
   onNavigate: (tab: NavTab) => void;
+  onOpenIssue?: (issueId: number) => void;
   onRefresh: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
   onOpenReportModal: (prefill?: IssueReportPrefill) => void;
@@ -51,6 +53,7 @@ export function OverviewPage({
   dashboard,
   role,
   onNavigate,
+  onOpenIssue,
   onRefresh,
   onNotify,
   onOpenReportModal,
@@ -63,6 +66,7 @@ export function OverviewPage({
         dashboard={dashboard}
         role={role}
         onNavigate={onNavigate}
+        onOpenIssue={onOpenIssue}
         onRefresh={onRefresh}
         onNotify={onNotify}
         onOpenReportModal={onOpenReportModal}
@@ -76,6 +80,7 @@ export function OverviewPage({
         dashboard={dashboard}
         role={role}
         onNavigate={onNavigate}
+        onOpenIssue={onOpenIssue}
         onRefresh={onRefresh}
         onNotify={onNotify}
         onOpenReportModal={onOpenReportModal}
@@ -181,6 +186,16 @@ export function OverviewPage({
   const latestAnchor = hash_anchors[0];
   const passedGates = readiness_gates.filter((g) => g.passed).length;
   const totalGates = readiness_gates.length || 4;
+  const visibleIssues = dashboard.issue_reports || [];
+  const openAuditorQuestions = visibleIssues.filter(
+    (i) =>
+      (i.reporter_role === 'audit_link' || i.reporter_role === 'kiem_toan_vien') &&
+      i.status !== 'da_xong'
+  );
+  const repliedIssues = visibleIssues.filter(
+    (i) => Boolean(i.admin_reply) || (i.comments && i.comments.length > 0)
+  );
+  const highlightIssue = openAuditorQuestions[0] || repliedIssues[0] || null;
 
   return (
     <div className="space-y-5">
@@ -226,10 +241,57 @@ export function OverviewPage({
             }
             className="px-2.5 py-1 text-[11.5px] font-semibold bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[4px] cursor-pointer"
           >
-            {t('Báo sự cố', 'Report issue')}
+            {t('Báo vấn đề', 'Report issue')}
           </button>
         </div>
       </div>
+
+      {(openAuditorQuestions.length > 0 || repliedIssues.length > 0) && (
+        <div
+          className={`border border-l-[4px] rounded-[4px] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px] ${
+            openAuditorQuestions.length > 0
+              ? 'bg-[#FEF6E4] border-[#E5C17A] border-l-[#E59A1A] text-[#5C3B09]'
+              : 'bg-[#EEF4E4] border-[#B8D496] border-l-[#2A581B] text-[#1D3E12]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <div className="min-w-0">
+              {openAuditorQuestions.length > 0 ? (
+                <span>
+                  <strong>
+                    {t(
+                      `Kiểm toán viên vừa gửi ${openAuditorQuestions.length} câu hỏi về số liệu cơ sở này.`,
+                      `Auditor submitted ${openAuditorQuestions.length} question(s) about this site.`
+                    )}
+                  </strong>{' '}
+                  {openAuditorQuestions[0].ref_label ? `(${openAuditorQuestions[0].ref_label})` : ''}
+                </span>
+              ) : (
+                <span>
+                  <strong>
+                    {t(
+                      `Quản trị đã phản hồi ${repliedIssues.length} mục vấn đề của bạn.`,
+                      `Admin replied to ${repliedIssues.length} of your issue(s).`
+                    )}
+                  </strong>{' '}
+                  {repliedIssues[0].admin_reply ? `“${repliedIssues[0].admin_reply.slice(0, 90)}”` : ''}
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              highlightIssue && onOpenIssue ? onOpenIssue(highlightIssue.id) : onNavigate('inbox')
+            }
+            className="px-3 py-1.5 text-[11.5px] font-semibold bg-white hover:bg-[#FAFBF5] text-[#2A581B] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            {t('Xem & phản hồi', 'View & reply')}
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {export_blocked && (
         <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-3">

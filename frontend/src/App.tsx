@@ -1,3 +1,4 @@
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { IssueReportModal } from './components/IssueReportModal';
@@ -175,10 +176,16 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
   const [issueModalOpen, setIssueModalOpen] = useState(false);
   const [issuePrefill, setIssuePrefill] = useState<IssueReportPrefill | null>(null);
+  const [focusedIssueId, setFocusedIssueId] = useState<number | null>(null);
 
   const openReportModal = useCallback((prefill?: IssueReportPrefill) => {
     setIssuePrefill(prefill || null);
     setIssueModalOpen(true);
+  }, []);
+
+  const handleOpenIssue = useCallback((id: number) => {
+    setFocusedIssueId(id);
+    setActiveTab('inbox');
   }, []);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
@@ -375,25 +382,6 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
           />
         )}
 
-        {toast && (
-          <div
-            className={`no-print mx-4 sm:mx-6 mt-4 px-4 py-2.5 text-[12.5px] font-medium rounded-[4px] border flex items-center justify-between gap-3 ${
-              toast.tone === 'err'
-                ? 'bg-[#FDF0EF] border-[#E4A19C] text-[#A8271E]'
-                : 'bg-[#EEF4E4] border-[#B8D496] text-[#2A581B]'
-            }`}
-          >
-            <span>{toast.msg}</span>
-            <button
-              type="button"
-              onClick={() => setToast(null)}
-              className="text-[11px] font-bold shrink-0 cursor-pointer opacity-70 hover:opacity-100"
-            >
-              {t('ĐÓNG', 'CLOSE')}
-            </button>
-          </div>
-        )}
-
         <main className="flex-1 p-4 sm:p-6 min-w-0">
           {error && !dashboard ? (
             <div className="bg-white border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-6 max-w-xl">
@@ -420,6 +408,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
                   dashboard={dashboard}
                   role={role}
                   onNavigate={setActiveTab}
+                  onOpenIssue={handleOpenIssue}
                   onRefresh={() => void fetchDashboard()}
                   onNotify={notify}
                   onOpenReportModal={openReportModal}
@@ -429,6 +418,9 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
                 <IssueInboxPage
                   dashboard={dashboard}
                   role={role}
+                  focusedIssueId={focusedIssueId}
+                  onClearFocus={() => setFocusedIssueId(null)}
+                  onNavigate={setActiveTab}
                   onRefresh={() => void fetchDashboard()}
                   onNotify={notify}
                   onOpenReportModal={openReportModal}
@@ -474,6 +466,38 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
         </div>
       </div>
 
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed top-4 left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-2rem)] max-w-xl pointer-events-none"
+        >
+          <div
+            className={`pointer-events-auto px-4 py-3 text-[12.5px] font-medium rounded-[8px] border shadow-[0_12px_32px_rgba(16,32,12,0.18)] flex items-center justify-between gap-3 ${
+              toast.tone === 'err'
+                ? 'bg-[#FDF0EF] border-[#E4A19C] text-[#A8271E]'
+                : 'bg-[#EEF4E4] border-[#8BB861] text-[#1D3E12]'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {toast.tone === 'err' ? (
+                <AlertCircle className="w-4 h-4 shrink-0 text-[#C8372D]" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#2A581B]" />
+              )}
+              <span className="leading-snug">{toast.msg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="text-[11px] font-bold shrink-0 cursor-pointer opacity-70 hover:opacity-100"
+            >
+              {t('ĐÓNG', 'CLOSE')}
+            </button>
+          </div>
+        </div>
+      )}
+
       <IssueReportModal
         open={issueModalOpen}
         prefill={issuePrefill}
@@ -482,8 +506,8 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
           void fetchDashboard();
           notify(
             t(
-              `Đã gửi báo cáo #${rep.id} tới Hộp thư Quản trị.`,
-              `Issue report #${rep.id} sent to Admin Inbox.`
+              `Đã gửi vấn đề #${rep.id} tới Quản trị.`,
+              `Issue #${rep.id} sent to Admin.`
             )
           );
         }}

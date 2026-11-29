@@ -206,6 +206,7 @@ export const api = {
       chain_integrity: ChainVerificationResult;
       hash_anchors: DashboardPayload['hash_anchors'];
       raw_rejected_count: number;
+      audit_issues?: IssueReport[];
     }>;
   },
 
@@ -235,6 +236,12 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
+  replyIssue: (id: number, body: string) =>
+    request<IssueReport>(`/issues/${id}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    }),
+
   createAuditIssue: async (
     token: string,
     payload: {
@@ -244,6 +251,8 @@ export const api = {
       ref_type?: IssueRefType;
       ref_label?: string | null;
       ref_hash?: string | null;
+      reporter_contact_name?: string;
+      reporter_contact_email?: string;
     }
   ) => {
     const res = await fetch(`${API}/audit/${encodeURIComponent(token)}/issues`, {

@@ -1,13 +1,15 @@
 import {
   AlertCircle,
+  ArrowUpRight,
   CheckCircle2,
   Clock,
   Hash,
   Inbox,
+  MessageSquare,
   MessageSquarePlus,
   Send,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { formatDateTimeVn } from '../lib/format';
 import { useI18n } from '../lib/i18n';
@@ -18,12 +20,16 @@ import type {
   IssueReportPrefill,
   IssueSeverity,
   IssueStatus,
+  NavTab,
   UserRole,
 } from '../types/recx';
 
 interface IssueInboxPageProps {
   dashboard: DashboardPayload;
   role: UserRole;
+  focusedIssueId?: number | null;
+  onClearFocus?: () => void;
+  onNavigate: (tab: NavTab) => void;
   onRefresh: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
   onOpenReportModal: (prefill?: IssueReportPrefill) => void;
@@ -32,6 +38,9 @@ interface IssueInboxPageProps {
 export function IssueInboxPage({
   dashboard,
   role,
+  focusedIssueId,
+  onClearFocus,
+  onNavigate,
   onRefresh,
   onNotify,
   onOpenReportModal,
@@ -43,7 +52,20 @@ export function IssueInboxPage({
   const [filter, setFilter] = useState<'all' | IssueStatus>('all');
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [statusDrafts, setStatusDrafts] = useState<Record<number, IssueStatus>>({});
+  const [followUpDrafts, setFollowUpDrafts] = useState<Record<number, string>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!focusedIssueId) return;
+    setFilter('all');
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`issue-card-${focusedIssueId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [focusedIssueId]);
 
   const filtered = filter === 'all' ? issues : issues.filter((i) => i.status === filter);
   const openCount = issues.filter((i) => i.status !== 'da_xong').length;
@@ -99,30 +121,89 @@ export function IssueInboxPage({
       don_vi_dang_ky: t('Đơn vị ĐK', 'Registrant'),
       kiem_toan_vien: t('Kiểm toán', 'Auditor'),
       quan_tri: t('Quản trị', 'Admin'),
-      audit_link: t('Link kiểm toán', 'Audit link'),
+      audit_link: t('Câu hỏi từ link kiểm toán', 'Audit link question'),
     };
     return map[r] || r;
   };
 
+  const refTargetTab = (refType: IssueReport['ref_type']): { tab: NavTab; label: string } | null => {
+    if (refType === 'hourly_record') {
+      return { tab: 'reconciliation', label: t('Mở Đối chiếu nguồn', 'Open Reconciliation') };
+    }
+    if (refType === 'telemetry') {
+      return { tab: 'tamper', label: t('Mở Nhật ký chống sửa', 'Open Integrity Log') };
+    }
+    if (refType === 'dossier') {
+      return { tab: 'dossier', label: t('Mở Hồ sơ & báo cáo', 'Open Dossier') };
+    }
+    return null;
+  };
+
   async function handleSaveAdminUpdate(item: IssueReport) {
     const nextStatus = statusDrafts[item.id] ?? item.status;
-    const nextReply = replyDrafts[item.id] ?? item.admin_reply ?? '';
+    const draftReply = (replyDrafts[item.id] ?? '').trim();
     setBusyId(item.id);
     try {
-      await api.updateIssue(item.id, { status: nextStatus, admin_reply: nextReply });
+      await api.updateIssue(item.id, {
+        status: nextStatus,
+        ...(draftReply ? { admin_reply: draftReply } : {}),
+      });
+      setReplyDrafts((prev) => ({ ...prev, [item.id]: '' }));
+      onClearFocus?.();
       onRefresh();
-      onNotify(
-        t(`Đã cập nhật báo cáo #${item.id}.`, `Updated issue #${item.id}.`)
-      );
+      onNotify(t(`Đã cập nhật vấn đề #${item.id}.`, `Updated issue #${item.id}.`));
     } catch (err) {
       onNotify(
-        err instanceof Error ? err.message : t('Lỗi cập nhật báo cáo', 'Update failed'),
+        err instanceof Error ? err.message : t('Lỗi cập nhật vấn đề', 'Update failed'),
         'err'
       );
     } finally {
       setBusyId(null);
     }
   }
+
+  async function handleSendFollowUp(item: IssueReport) {
+    const body = (followUpDrafts[item.id] ?? '').trim();
+    if (body.length < 2) {
+      onNotify(t('Nhập nội dung trao đổi (tối thiểu 2 ký tự).', 'Enter a reply (min 2 chars).'), 'err');
+      return;
+    }
+    setBusyId(item.id);
+    try {
+      await api.replyIssue(item.id, body);
+      setFollowUpDrafts((prev) => ({ ...prev, [item.id]: '' }));
+      onRefresh();
+      onNotify(t(`Đã gửi phản hồi cho mục #${item.id}.`, `Reply posted on #${item.id}.`));
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : t('Lỗi gửi phản hồi', 'Reply failed'),
+        'err'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const pageTitle = isAdmin
+    ? t(`Hộp thư vấn đề (${openCount} chưa xử lý)`, `Issue Inbox (${openCount} open)`)
+    : role === 'don_vi_dang_ky' || role === 'kiem_toan_vien'
+      ? t(`Vấn đề & câu hỏi kiểm toán (${issues.length})`, `Issues & Audit Questions (${issues.length})`)
+      : t(`Báo vấn đề & câu hỏi kiểm toán (${issues.length})`, `Issues & Audit Questions (${issues.length})`);
+
+  const pageSubtitle = isAdmin
+    ? t(
+        'Ưu tiên mức Cao lên đầu · Tiếp nhận từ Nhà máy, Đơn vị ĐK, Kiểm toán và đường dẫn chỉ đọc.',
+        'High severity first · Incoming reports from Factory, Registrant, Auditor, and audit links.'
+      )
+    : role === 'don_vi_dang_ky' || role === 'kiem_toan_vien'
+      ? t(
+          'Bao gồm vấn đề bạn gửi và các câu hỏi gửi đến từ đường dẫn kiểm toán chỉ đọc.',
+          'Includes issues you submitted and questions submitted via read-only audit links.'
+        )
+      : t(
+          'Theo dõi báo cáo bạn gửi, câu hỏi từ Kiểm toán viên về nhà máy và phản hồi từ Quản trị.',
+          'Track your reports, auditor questions about your facility, and Admin responses.'
+        );
 
   return (
     <div className="space-y-5">
@@ -131,22 +212,8 @@ export function IssueInboxPage({
           <div className="flex items-center gap-2.5">
             <Inbox className="w-5 h-5 text-[#2A581B] shrink-0" />
             <div>
-              <h2 className="text-[15.5px] font-bold text-[#1D251A]">
-                {isAdmin
-                  ? t(`Hộp thư sự cố (${openCount} chưa xử lý)`, `Issue Inbox (${openCount} open)`)
-                  : t(`Báo cáo vấn đề đã gửi (${issues.length})`, `Submitted Issues (${issues.length})`)}
-              </h2>
-              <p className="text-[12px] text-[#556250]">
-                {isAdmin
-                  ? t(
-                      'Tiếp nhận từ Nhà máy, Đơn vị ĐK, Kiểm toán và cổng kiểm toán chỉ đọc.',
-                      'Incoming reports from Factory, Registrant, Auditor, and read-only audit links.'
-                    )
-                  : t(
-                      'Theo dõi trạng thái xử lý và phản hồi trực tiếp từ Quản trị hệ thống.',
-                      'Track resolution status and direct responses from System Admin.'
-                    )}
-              </p>
+              <h2 className="text-[15.5px] font-bold text-[#1D251A]">{pageTitle}</h2>
+              <p className="text-[12px] text-[#556250]">{pageSubtitle}</p>
             </div>
           </div>
 
@@ -182,7 +249,7 @@ export function IssueInboxPage({
                 className="px-3.5 py-1.5 text-[12px] font-semibold bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <MessageSquarePlus className="w-3.5 h-3.5" />
-                {t('Báo cáo vấn đề', 'Report issue')}
+                {t('Báo vấn đề', 'Report issue')}
               </button>
             )}
           </div>
@@ -193,13 +260,13 @@ export function IssueInboxPage({
             <CheckCircle2 className="w-6 h-6 text-[#2A581B] mx-auto opacity-75" />
             <div className="text-[13.5px] font-semibold text-[#1D251A]">
               {issues.length === 0
-                ? t('Chưa có báo cáo sự cố nào.', 'No issue reports yet.')
-                : t('Không có báo cáo ở trạng thái này.', 'No reports match this filter.')}
+                ? t('Chưa có vấn đề hay câu hỏi nào.', 'No issues or questions yet.')
+                : t('Không có mục nào ở trạng thái này.', 'No items match this filter.')}
             </div>
             {!isAdmin && issues.length === 0 && (
               <p className="text-[12px] text-[#556250]">
                 {t(
-                  'Bấm "Báo cáo vấn đề" ở góc trên khi cần báo lỗi thiết bị, lệch số liệu hoặc đặt câu hỏi kiểm toán.',
+                  'Bấm "Báo vấn đề" ở góc trên khi cần báo lỗi thiết bị, lệch số liệu hoặc đặt câu hỏi kiểm toán.',
                   'Click "Report issue" above to report device outages, metering discrepancies, or audit questions.'
                 )}
               </p>
@@ -211,11 +278,34 @@ export function IssueInboxPage({
               const sev = severityMeta(item.severity);
               const st = statusMeta(item.status);
               const curStatus = statusDrafts[item.id] ?? item.status;
-              const curReply = replyDrafts[item.id] ?? item.admin_reply ?? '';
+              const curReply = replyDrafts[item.id] ?? '';
+              const curFollowUp = followUpDrafts[item.id] ?? '';
+              const isFocused = focusedIssueId === item.id;
+              const targetNav = refTargetTab(item.ref_type);
+              const thread =
+                item.comments && item.comments.length > 0
+                  ? item.comments
+                  : item.admin_reply
+                    ? [
+                        {
+                          id: 1,
+                          author_role: 'quan_tri' as const,
+                          author_name: t('Quản trị viên', 'System Admin'),
+                          body: item.admin_reply,
+                          created_at: item.updated_at,
+                        },
+                      ]
+                    : [];
+
               return (
                 <article
+                  id={`issue-card-${item.id}`}
                   key={item.id}
-                  className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[5px] p-4 space-y-2.5"
+                  className={`border rounded-[5px] p-4 space-y-2.5 transition-all ${
+                    isFocused
+                      ? 'border-[#E59A1A] ring-2 ring-[#E59A1A]/40 bg-[#FFFDF7]'
+                      : 'border-[#CFDABC] bg-[#FAFBF5]'
+                  }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -247,18 +337,30 @@ export function IssueInboxPage({
                   </div>
 
                   {(item.ref_label || item.ref_hash) && (
-                    <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-mono bg-white border border-[#E5ECD9] rounded-[4px] px-2.5 py-1.5">
-                      {item.ref_label && (
-                        <span className="inline-flex items-center gap-1 text-[#2A581B] font-semibold">
-                          <AlertCircle className="w-3.5 h-3.5" />
-                          {item.ref_label}
-                        </span>
-                      )}
-                      {item.ref_hash && (
-                        <span className="inline-flex items-center gap-1 text-[#556250]">
-                          <Hash className="w-3 h-3" />
-                          {item.ref_hash.slice(0, 16)}…
-                        </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-mono bg-white border border-[#E5ECD9] rounded-[4px] px-2.5 py-1.5">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        {item.ref_label && (
+                          <span className="inline-flex items-center gap-1 text-[#2A581B] font-semibold">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            {item.ref_label}
+                          </span>
+                        )}
+                        {item.ref_hash && (
+                          <span className="inline-flex items-center gap-1 text-[#556250]">
+                            <Hash className="w-3 h-3 shrink-0" />
+                            {item.ref_hash.slice(0, 16)}…
+                          </span>
+                        )}
+                      </div>
+                      {targetNav && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(targetNav.tab)}
+                          className="font-sans text-[11.5px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
+                        >
+                          {targetNav.label}
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
                   )}
@@ -266,6 +368,37 @@ export function IssueInboxPage({
                   <p className="text-[13px] text-[#1D251A] leading-relaxed whitespace-pre-wrap">
                     {item.description}
                   </p>
+
+                  {/* Luồng trao đổi / phản hồi đã gửi (hiển thị rõ cho cả Quản trị lẫn người gửi) */}
+                  {thread.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {thread.map((msg) => {
+                        const fromAdmin = msg.author_role === 'quan_tri';
+                        return (
+                          <div
+                            key={`${item.id}-c-${msg.id}`}
+                            className={`text-[12px] rounded-[4px] px-3 py-2 border ${
+                              fromAdmin
+                                ? 'bg-[#EEF4E4] border-[#B8D496] text-[#1D251A]'
+                                : 'bg-white border-[#CFDABC] text-[#1D251A]'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] mb-0.5">
+                              <strong className={fromAdmin ? 'text-[#2A581B]' : 'text-[#945804]'}>
+                                {fromAdmin
+                                  ? t('Phản hồi Quản trị', 'Admin reply')
+                                  : msg.author_name}
+                              </strong>
+                              <span className="font-mono text-[10.5px] text-[#556250]">
+                                {formatDateTimeVn(msg.created_at)}
+                              </span>
+                            </div>
+                            <div className="leading-relaxed whitespace-pre-wrap">{msg.body}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {isAdmin ? (
                     <div className="pt-2.5 border-t border-[#E5ECD9] grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
@@ -294,8 +427,8 @@ export function IssueInboxPage({
                             setReplyDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
                           }
                           placeholder={t(
-                            'Phản hồi cho người gửi (VD: Đã kiểm tra log GW01, hướng dẫn xử lý...)',
-                            'Reply to reporter (e.g. Verified GW01 logs, next steps...)'
+                            'Viết phản hồi mới (nhấn Cập nhật để gửi & lưu trạng thái)...',
+                            'Write a new reply (click Update to post & save status)...'
                           )}
                           className="w-full px-3 py-1.5 text-[12px] bg-white border border-[#CFDABC] rounded-[4px]"
                         />
@@ -308,17 +441,34 @@ export function IssueInboxPage({
                           className="w-full px-3 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
                         >
                           <Send className="w-3 h-3" />
-                          {t('Cập nhật', 'Save')}
+                          {t('Cập nhật', 'Update')}
                         </button>
                       </div>
                     </div>
                   ) : (
-                    item.admin_reply && (
-                      <div className="pt-2 border-t border-[#E5ECD9] text-[12px] bg-[#EEF4E4] border border-[#B8D496] rounded-[4px] px-3 py-2 text-[#1D251A]">
-                        <strong className="text-[#2A581B]">
-                          {t('Phản hồi Quản trị:', 'Admin reply:')}
-                        </strong>{' '}
-                        {item.admin_reply}
+                    item.status !== 'da_xong' && (
+                      <div className="pt-2 border-t border-[#E5ECD9] flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={curFollowUp}
+                          onChange={(e) =>
+                            setFollowUpDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                          }
+                          placeholder={t(
+                            'Trả lời thêm / bổ sung chứng từ cho Quản trị hoặc Kiểm toán...',
+                            'Add follow-up note or evidence reference...'
+                          )}
+                          className="flex-1 px-3 py-1.5 text-[12px] bg-white border border-[#CFDABC] rounded-[4px]"
+                        />
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => void handleSendFollowUp(item)}
+                          className="px-3.5 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          {t('Gửi trao đổi', 'Reply')}
+                        </button>
                       </div>
                     )
                   )}

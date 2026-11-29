@@ -388,6 +388,49 @@ test('Bảo mật API v3.1: chặn email lạ leo quyền quan_tri, khóa device
       body: JSON.stringify({ category: 'ho_so', severity: 'trung_binh', description: 'Bad link test' }),
     });
     assert.equal(badAuditIssue.status, 404);
+
+    // 6. POST /issues/1/reply không token -> 401
+    const unauthReply = await fetch(`${baseUrl}/issues/1/reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: 'Unauthenticated reply test' }),
+    });
+    assert.equal(unauthReply.status, 401);
+
+    // 7. Hộp thư vấn đề (in-memory): xếp mức Cao lên trên mức Trung bình & trạng thái chưa xong lên trên Đã xong
+    const prevIssues = [...(snap.issue_reports || [])];
+    const nowIso = new Date().toISOString();
+    const baseIssue = {
+      created_at: nowIso,
+      updated_at: nowIso,
+      reporter_email: 'factory@demo.vn',
+      reporter_name: 'Nhà máy',
+      reporter_role: 'nha_may' as const,
+      site_id: 'BD-001',
+      ref_type: 'general' as const,
+      ref_label: null,
+      ref_hash: null,
+      admin_reply: null,
+      resolved_by: null,
+      audit_link_token: null,
+      comments: [],
+    };
+    snap.issue_reports = [
+      ...prevIssues,
+      { ...baseIssue, id: 9901, category: 'so_lieu', severity: 'trung_binh', description: 'Medium issue test', status: 'moi' },
+      { ...baseIssue, id: 9902, category: 'thiet_bi', severity: 'cao', description: 'High severity issue test', status: 'moi' },
+      { ...baseIssue, id: 9903, category: 'ho_so', severity: 'cao', description: 'Resolved high issue test', status: 'da_xong' },
+    ];
+    try {
+      const sortedIssues = store.getIssueReports();
+      const highIdx = sortedIssues.findIndex((i) => i.id === 9902);
+      const medIdx = sortedIssues.findIndex((i) => i.id === 9901);
+      const doneIdx = sortedIssues.findIndex((i) => i.id === 9903);
+      assert.equal(highIdx >= 0 && medIdx >= 0 && highIdx < medIdx, true);
+      assert.equal(medIdx < doneIdx, true);
+    } finally {
+      snap.issue_reports = prevIssues;
+    }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

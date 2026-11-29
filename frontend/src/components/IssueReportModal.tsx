@@ -28,6 +28,8 @@ export function IssueReportModal({
   const [category, setCategory] = useState<IssueCategory>('so_lieu');
   const [severity, setSeverity] = useState<IssueSeverity>('trung_binh');
   const [refLabel, setRefLabel] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -63,7 +65,7 @@ export function IssueReportModal({
     setError(null);
     setBusy(true);
     try {
-      const payload = {
+      const basePayload = {
         category,
         severity,
         description: description.trim(),
@@ -72,15 +74,19 @@ export function IssueReportModal({
         ref_hash: prefill?.ref_hash || null,
       };
       const created = auditToken
-        ? await api.createAuditIssue(auditToken, payload)
-        : await api.createIssue(payload);
+        ? await api.createAuditIssue(auditToken, {
+            ...basePayload,
+            reporter_contact_name: contactName.trim() || undefined,
+            reporter_contact_email: contactEmail.trim() || undefined,
+          })
+        : await api.createIssue(basePayload);
       onSubmitted(created);
       onClose();
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : t('Không gửi được báo cáo sự cố.', 'Failed to submit issue report.')
+          : t('Không gửi được báo cáo.', 'Failed to submit report.')
       );
     } finally {
       setBusy(false);
@@ -104,9 +110,7 @@ export function IssueReportModal({
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 text-[#F2A922] shrink-0" />
             <h2 id="issue-modal-title" className="text-[14.5px] font-bold truncate">
-              {auditToken
-                ? t('Gửi câu hỏi / báo cáo kiểm toán', 'Submit Audit Finding / Question')
-                : t('Báo cáo vấn đề cho Quản trị', 'Report Issue to Admin')}
+              {t('Báo vấn đề', 'Report issue')}
             </h2>
           </div>
           <button
@@ -120,6 +124,37 @@ export function IssueReportModal({
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-5 space-y-3.5 text-[12.5px]">
+          {auditToken && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="issue-contact-name" className="block text-[11.5px] font-semibold mb-1">
+                  {t('Tên người gửi (tùy chọn)', 'Your name (optional)')}
+                </label>
+                <input
+                  id="issue-contact-name"
+                  type="text"
+                  value={contactName}
+                  onChange={(e) => setContactName(e.target.value)}
+                  placeholder={t('VD: Nguyễn Minh (Kiểm toán)', 'e.g. Alex Tran (Auditor)')}
+                  className="w-full px-3 py-2 bg-white border border-[#CFDABC] rounded-[5px] text-[12px]"
+                />
+              </div>
+              <div>
+                <label htmlFor="issue-contact-email" className="block text-[11.5px] font-semibold mb-1">
+                  {t('Email liên hệ (tùy chọn)', 'Email (optional)')}
+                </label>
+                <input
+                  id="issue-contact-email"
+                  type="email"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  placeholder="auditor@company.com"
+                  className="w-full px-3 py-2 bg-white border border-[#CFDABC] rounded-[5px] text-[12px]"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="issue-category" className="block text-[11.5px] font-semibold mb-1">
@@ -149,7 +184,7 @@ export function IssueReportModal({
               >
                 <option value="thap">{t('Thấp', 'Low')}</option>
                 <option value="trung_binh">{t('Trung bình', 'Medium')}</option>
-                <option value="cao">{t('Cao (cần xử lý sớm)', 'High (urgent)')}</option>
+                <option value="cao">{t('Cao (ưu tiên xử lý)', 'High (urgent)')}</option>
               </select>
             </div>
           </div>
@@ -195,10 +230,15 @@ export function IssueReportModal({
           </div>
 
           <div className="text-[11px] text-[#556250] bg-[#FAFBF5] border border-[#E5ECD9] rounded-[4px] px-3 py-2">
-            {t(
-              'Báo cáo được chuyển trực tiếp vào Hộp thư Quản trị và ghi nhận trong nhật ký truy cập.',
-              'Reports are routed directly to Admin Inbox and recorded in the access audit log.'
-            )}
+            {auditToken
+              ? t(
+                  'Câu hỏi được gửi tới Quản trị & Nhà máy, ghi vào nhật ký truy cập và hiện phản hồi ngay tại trang này.',
+                  'Sent to Admin & Factory, logged in the audit trail, with responses displayed on this page.'
+                )
+              : t(
+                  'Báo cáo được chuyển trực tiếp vào Hộp thư Quản trị và ghi nhận trong nhật ký truy cập.',
+                  'Reports are routed directly to Admin Inbox and recorded in the access audit log.'
+                )}
           </div>
 
           {error && (
@@ -221,7 +261,7 @@ export function IssueReportModal({
               className="px-4 py-2 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[5px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <Send className="w-3.5 h-3.5" />
-              {busy ? t('Đang gửi...', 'Sending...') : t('Gửi báo cáo', 'Submit report')}
+              {busy ? t('Đang gửi...', 'Sending...') : t('Gửi báo vấn đề', 'Submit')}
             </button>
           </div>
         </form>

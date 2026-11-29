@@ -2,9 +2,12 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
   FileSpreadsheet,
   FileText,
+  Hash,
   Lock,
+  MessageSquare,
   MessageSquarePlus,
   RefreshCw,
   ShieldAlert,
@@ -36,7 +39,10 @@ import type {
   ChainVerificationResult,
   DossierReport,
   HashAnchor,
+  IssueReport,
   IssueReportPrefill,
+  IssueSeverity,
+  IssueStatus,
 } from '../types/recx';
 
 interface AuditReadOnlyPageProps {
@@ -52,12 +58,25 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
     chain_integrity: ChainVerificationResult;
     hash_anchors: HashAnchor[];
     raw_rejected_count: number;
+    audit_issues?: IssueReport[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportPrefill, setReportPrefill] = useState<IssueReportPrefill | null>(null);
+
+  const showToast = useCallback((msg: string, tone: 'ok' | 'err' = 'ok') => {
+    setNotice({ msg, tone });
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => {
+      setNotice((curr) => (curr?.msg === notice.msg ? null : curr));
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const loadAudit = useCallback(
     async (showNotice = false) => {
@@ -67,7 +86,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
         setData(res);
         setError(null);
         if (showNotice) {
-          setNotice(
+          showToast(
             res.chain_integrity.valid
               ? t(
                   `Đã kiểm tra lại lúc ${formatDateTimeVn(res.chain_integrity.verified_at)}: chuỗi SHA-256 hợp lệ (${res.chain_integrity.total_checked} bản ghi).`,
@@ -76,7 +95,8 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
               : t(
                   `Phát hiện lỗi chuỗi SHA-256 tại #${res.chain_integrity.broken_indices.join(', #')}.`,
                   `SHA-256 chain mismatch at #${res.chain_integrity.broken_indices.join(', #')}.`
-                )
+                ),
+            res.chain_integrity.valid ? 'ok' : 'err'
           );
         }
       } catch (err) {
@@ -89,7 +109,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
         setVerifying(false);
       }
     },
-    [token, t]
+    [token, t, showToast]
   );
 
   useEffect(() => {
@@ -99,6 +119,34 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
   function openReport(prefill?: IssueReportPrefill) {
     setReportPrefill(prefill || null);
     setReportOpen(true);
+  }
+
+  function statusBadge(st: IssueStatus) {
+    if (st === 'da_xong') {
+      return {
+        label: t('Đã xong', 'Resolved'),
+        cls: 'bg-[#EEF4E4] text-[#2A581B] border-[#B8D496]',
+        Icon: CheckCircle2,
+      };
+    }
+    if (st === 'dang_xu_ly') {
+      return {
+        label: t('Đang xử lý', 'In progress'),
+        cls: 'bg-[#FEF6E4] text-[#945804] border-[#E5C17A]',
+        Icon: Clock,
+      };
+    }
+    return {
+      label: t('Mới', 'New'),
+      cls: 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]',
+      Icon: AlertCircle,
+    };
+  }
+
+  function severityLabel(sev: IssueSeverity) {
+    if (sev === 'cao') return { label: t('Cao', 'High'), cls: 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]' };
+    if (sev === 'thap') return { label: t('Thấp', 'Low'), cls: 'bg-[#FAFBF5] text-[#556250] border-[#CFDABC]' };
+    return { label: t('Trung bình', 'Medium'), cls: 'bg-[#FEF6E4] text-[#945804] border-[#E5C17A]' };
   }
 
   if (error) {
@@ -136,12 +184,45 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
   }
 
   const { dossier, chain_integrity, audit_link } = data;
+  const auditIssues = data.audit_issues || [];
   const isBlocked = dossier.export_blocked || !chain_integrity.valid;
   const gates = dossier.readiness_gates || [];
   const passedGates = gates.filter((g) => g.passed).length;
 
   return (
     <div className="min-h-screen bg-[#F9FAF4] overflow-x-clip">
+      {notice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed top-4 left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-2rem)] max-w-xl pointer-events-none"
+        >
+          <div
+            className={`pointer-events-auto px-4 py-3 text-[12.5px] font-medium rounded-[8px] border shadow-[0_12px_32px_rgba(16,32,12,0.18)] flex items-center justify-between gap-3 ${
+              notice.tone === 'err'
+                ? 'bg-[#FDF0EF] border-[#E4A19C] text-[#A8271E]'
+                : 'bg-[#EEF4E4] border-[#8BB861] text-[#1D3E12]'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {notice.tone === 'err' ? (
+                <AlertCircle className="w-4 h-4 shrink-0 text-[#C8372D]" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#2A581B]" />
+              )}
+              <span className="leading-snug">{notice.msg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="text-[11px] font-bold shrink-0 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              {t('ĐÓNG', 'CLOSE')}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="bg-[#265018] text-white px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#1B3C10]">
         <div className="flex items-center gap-3 min-w-0">
           <img
@@ -169,7 +250,7 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
             className="px-3 py-1.5 text-[12px] font-semibold bg-[#356922] hover:bg-[#417E2B] text-white border border-[#5B9742] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <MessageSquarePlus className="w-3.5 h-3.5 text-[#F2A922]" />
-            {t('Báo vấn đề / Hỏi', 'Raise finding')}
+            {t('Báo vấn đề', 'Report issue')}
           </button>
           <button
             type="button"
@@ -197,19 +278,6 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
       </div>
 
       <main className="max-w-6xl mx-auto p-4 sm:p-6 space-y-5">
-        {notice && (
-          <div className="bg-[#EEF4E4] border border-[#B8D496] rounded-[4px] px-4 py-2.5 text-[12.5px] font-medium text-[#2A581B] flex items-center justify-between gap-2">
-            <span>{notice}</span>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              className="text-[11px] font-bold opacity-70 hover:opacity-100 cursor-pointer"
-            >
-              {t('ĐÓNG', 'CLOSE')}
-            </button>
-          </div>
-        )}
-
         <div className="bg-white border border-[#CFDABC] border-l-[4px] border-l-[#2A581B] rounded-[4px] p-4 text-[12.5px] space-y-1">
           <div>
             <strong>{t('Mức dữ liệu:', 'Data granularity:')}</strong>{' '}
@@ -363,6 +431,133 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
           </div>
         </div>
 
+        {/* Khép kín vòng phản hồi cho Kiểm toán viên trên đúng đường dẫn kiểm toán */}
+        {auditIssues.length > 0 && (
+          <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
+            <div className="px-4 sm:px-5 py-3 border-b border-[#CFDABC] bg-[#FAFBF5] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-[#2A581B]" />
+                <h2 className="text-[14px] font-bold text-[#1D251A]">
+                  {t(
+                    `Câu hỏi kiểm toán & phản hồi (${auditIssues.length})`,
+                    `Audit questions & responses (${auditIssues.length})`
+                  )}
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={verifying}
+                onClick={() => void loadAudit(false)}
+                className="text-[11.5px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${verifying ? 'animate-spin' : ''}`} />
+                {t('Cập nhật phản hồi', 'Refresh responses')}
+              </button>
+            </div>
+            <div className="divide-y divide-[#E5ECD9]">
+              {auditIssues.map((item) => {
+                const st = statusBadge(item.status);
+                const StIcon = st.Icon;
+                const sev = severityLabel(item.severity);
+                const thread =
+                  item.comments && item.comments.length > 0
+                    ? item.comments
+                    : item.admin_reply
+                      ? [
+                          {
+                            id: 1,
+                            author_name: t('Quản trị', 'Admin'),
+                            author_role: 'quan_tri' as const,
+                            body: item.admin_reply,
+                            created_at: item.updated_at,
+                          },
+                        ]
+                      : [];
+                return (
+                  <div key={item.id} className="p-4 space-y-2.5 text-[12.5px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-[#1D251A]">#{item.id}</span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-[3px] border ${st.cls}`}
+                        >
+                          <StIcon className="w-3 h-3" />
+                          {st.label}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-[3px] border ${sev.cls}`}
+                        >
+                          {sev.label}
+                        </span>
+                        {item.ref_label && (
+                          <span className="font-mono text-[11px] text-[#2A581B] bg-[#EEF4E4] px-2 py-0.5 rounded-[3px]">
+                            {item.ref_label}
+                          </span>
+                        )}
+                        {item.ref_hash && (
+                          <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#556250]">
+                            <Hash className="w-3 h-3" />
+                            {item.ref_hash.slice(0, 12)}…
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px] text-[#556250]">
+                        {formatDateTimeVn(item.created_at)}
+                      </span>
+                    </div>
+
+                    <div className="text-[11.5px] text-[#556250]">
+                      {t('Người gửi:', 'Submitted by:')}{' '}
+                      <strong className="text-[#1D251A]">{item.reporter_name}</strong>
+                      {item.reporter_email && !item.reporter_email.startsWith('audit-link:')
+                        ? ` (${item.reporter_email})`
+                        : ''}
+                    </div>
+
+                    <p className="text-[12.5px] text-[#1D251A] leading-relaxed bg-[#FAFBF5] border border-[#E5ECD9] rounded-[4px] p-2.5">
+                      {item.description}
+                    </p>
+
+                    {thread.length > 0 ? (
+                      <div className="space-y-1.5 pl-2 border-l-2 border-[#B8D496]">
+                        {thread.map((c) => (
+                          <div
+                            key={c.id}
+                            className={`rounded-[4px] px-3 py-2 text-[12px] border ${
+                              c.author_role === 'quan_tri'
+                                ? 'bg-[#EEF4E4] border-[#B8D496] text-[#1D3E12]'
+                                : 'bg-white border-[#CFDABC] text-[#1D251A]'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+                              <span>
+                                {c.author_role === 'quan_tri'
+                                  ? t(`Phản hồi Quản trị (${c.author_name})`, `Admin reply (${c.author_name})`)
+                                  : c.author_name}
+                              </span>
+                              <span className="font-mono font-normal opacity-75">
+                                {formatDateTimeVn(c.created_at)}
+                              </span>
+                            </div>
+                            <p className="mt-1 leading-relaxed">{c.body}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11.5px] text-[#7D8C75] italic">
+                        {t(
+                          'Đang chờ Quản trị / Nhà máy phản hồi. Bấm "Cập nhật phản hồi" hoặc tải lại trang để kiểm tra.',
+                          'Awaiting Admin / Factory response. Click "Refresh responses" or reload to check.'
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
           <div className="px-4 sm:px-5 py-3 border-b border-[#CFDABC] text-[14px] font-bold text-[#1D251A]">
             {t(
@@ -474,14 +669,15 @@ export function AuditReadOnlyPage({ token }: AuditReadOnlyPageProps) {
         prefill={reportPrefill}
         auditToken={token}
         onClose={() => setReportOpen(false)}
-        onSubmitted={(rep) =>
-          setNotice(
+        onSubmitted={(rep) => {
+          void loadAudit(false);
+          showToast(
             t(
-              `Đã gửi câu hỏi kiểm toán #${rep.id} tới Quản trị và ghi vào nhật ký truy cập.`,
-              `Audit finding #${rep.id} sent to Admin and logged in access audit trail.`
+              `Đã gửi câu hỏi kiểm toán #${rep.id}. Trạng thái và phản hồi sẽ hiện ngay tại mục "Câu hỏi kiểm toán & phản hồi" trên trang này.`,
+              `Audit question #${rep.id} sent. Status and replies will appear in "Audit questions & responses" on this page.`
             )
-          )
-        }
+          );
+        }}
       />
     </div>
   );

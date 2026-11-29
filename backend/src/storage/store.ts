@@ -942,13 +942,23 @@ class RecxStore {
     if (!Array.isArray(this.state.issue_reports)) {
       this.state.issue_reports = [];
     }
-    return [...this.state.issue_reports].sort((a, b) => b.id - a.id);
+    const sevRank: Record<IssueSeverity, number> = { cao: 0, trung_binh: 1, thap: 2 };
+    const statusRank: Record<IssueStatus, number> = { moi: 0, dang_xu_ly: 1, da_xong: 2 };
+    return [...this.state.issue_reports].sort((a, b) => {
+      const aDone = a.status === 'da_xong' ? 1 : 0;
+      const bDone = b.status === 'da_xong' ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      if (sevRank[a.severity] !== sevRank[b.severity]) return sevRank[a.severity] - sevRank[b.severity];
+      if (statusRank[a.status] !== statusRank[b.status]) return statusRank[a.status] - statusRank[b.status];
+      return b.id - a.id;
+    });
   }
 
   public async createIssueReport(input: {
     reporter_role: UserRole | 'audit_link';
     reporter_name: string;
     reporter_email: string | null;
+    audit_link_token?: string | null;
     category: IssueCategory;
     severity: IssueSeverity;
     description: string;
@@ -970,6 +980,7 @@ class RecxStore {
       reporter_role: input.reporter_role,
       reporter_name: input.reporter_name,
       reporter_email: input.reporter_email,
+      audit_link_token: input.audit_link_token || null,
       category: input.category,
       severity: input.severity,
       description: input.description.trim(),
@@ -978,6 +989,7 @@ class RecxStore {
       ref_hash: input.ref_hash?.trim() || null,
       status: 'moi',
       admin_reply: null,
+      comments: [],
       created_at: now,
       updated_at: now,
     };
@@ -993,20 +1005,65 @@ class RecxStore {
 
   public async updateIssueReport(
     id: number,
-    patch: { status?: IssueStatus; admin_reply?: string }
+    patch: { status?: IssueStatus; admin_reply?: string },
+    authorName = 'Quản trị viên hệ thống'
   ): Promise<IssueReport> {
     if (!Array.isArray(this.state.issue_reports)) {
       this.state.issue_reports = [];
     }
     const target = this.state.issue_reports.find((r) => r.id === id);
     if (!target) {
-      throw new Error(`Không tìm thấy báo cáo sự cố #${id}.`);
+      throw new Error(`Không tìm thấy báo cáo #${id}.`);
     }
+    const now = new Date().toISOString();
     if (patch.status) target.status = patch.status;
     if (patch.admin_reply !== undefined) {
-      target.admin_reply = patch.admin_reply.trim() || null;
+      const clean = patch.admin_reply.trim();
+      if (clean && clean !== target.admin_reply) {
+        target.admin_reply = clean;
+        if (!Array.isArray(target.comments)) target.comments = [];
+        target.comments.push({
+          id: target.comments.length + 1,
+          author_role: 'quan_tri',
+          author_name: authorName,
+          body: clean,
+          created_at: now,
+        });
+      }
     }
-    target.updated_at = new Date().toISOString();
+    target.updated_at = now;
+    this.persistLocal();
+    await this.saveRuntimeKey('issue_reports', this.state.issue_reports);
+    this.emit('issue_updated', target);
+    return target;
+  }
+
+  public async appendIssueComment(
+    id: number,
+    author: { role: UserRole | 'audit_link'; name: string },
+    body: string
+  ): Promise<IssueReport> {
+    if (!Array.isArray(this.state.issue_reports)) {
+      this.state.issue_reports = [];
+    }
+    const target = this.state.issue_reports.find((r) => r.id === id);
+    if (!target) {
+      throw new Error(`Không tìm thấy báo cáo #${id}.`);
+    }
+    const now = new Date().toISOString();
+    const clean = body.trim();
+    if (!Array.isArray(target.comments)) target.comments = [];
+    target.comments.push({
+      id: target.comments.length + 1,
+      author_role: author.role,
+      author_name: author.name,
+      body: clean,
+      created_at: now,
+    });
+    if (author.role === 'quan_tri') {
+      target.admin_reply = clean;
+    }
+    target.updated_at = now;
     this.persistLocal();
     await this.saveRuntimeKey('issue_reports', this.state.issue_reports);
     this.emit('issue_updated', target);

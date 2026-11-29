@@ -50,12 +50,18 @@ export function getIotGatewayStatus(dashboard: DashboardPayload, lang: Lang): {
   const lastSeenMs = lastSeenIso ? Date.parse(lastSeenIso) : NaN;
   const ageMs = Number.isFinite(lastSeenMs) ? Date.now() - lastSeenMs : Infinity;
   const isDemo = dashboard.demo_mode.enabled;
-  const isFreshLive = !isDemo && ageMs >= 0 && ageMs <= 15 * 60 * 1000 && latestAccepted?.transport !== 'simulator';
+  const isFreshLive =
+    !isDemo &&
+    ageMs >= 0 &&
+    ageMs <= 15 * 60 * 1000 &&
+    latestAccepted?.transport !== 'simulator';
   const channel = isDemo
     ? 'DEMO / SIMULATOR'
-    : latestAccepted
+    : isFreshLive && latestAccepted
       ? latestAccepted.transport.toUpperCase()
-      : 'OFFLINE';
+      : lang === 'en'
+        ? 'NO LIVE HARDWARE (Sample)'
+        : 'CHƯA KẾT NỐI PHẦN CỨNG (Mẫu)';
 
   if (isFreshLive && lastSeenIso) {
     return {
@@ -88,6 +94,7 @@ interface RoleHomeProps {
   dashboard: DashboardPayload;
   role: UserRole;
   onNavigate: (tab: NavTab) => void;
+  onOpenIssue?: (issueId: number) => void;
   onRefresh: () => void;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
   onOpenReportModal: (prefill?: IssueReportPrefill) => void;
@@ -95,11 +102,12 @@ interface RoleHomeProps {
 
 /**
  * TRANG CHỦ ĐIỀU HÀNH — DÀNH CHO QUẢN TRỊ (quan_tri)
- * Ưu tiên từ trên xuống: 1. Hộp thư sự cố -> 2. Cảnh báo hệ thống -> 3. Trạng thái nhà máy
+ * Ưu tiên từ trên xuống: 1. Hộp thư vấn đề (xếp mức Cao lên đầu) -> 2. Cảnh báo hệ thống -> 3. Trạng thái nhà máy
  */
 export function AdminOperationsHome({
   dashboard,
   onNavigate,
+  onOpenIssue,
 }: RoleHomeProps) {
   const { lang, t } = useI18n();
   const issues = dashboard.issue_reports || [];
@@ -178,7 +186,7 @@ export function AdminOperationsHome({
             <Inbox className="w-5 h-5 text-[#2A581B]" />
             <div>
               <h2 className="text-[15.5px] font-bold text-[#1D251A]">
-                {t(`1. Hộp thư sự cố (${openIssues.length} chưa xử lý)`, `1. Issue Inbox (${openIssues.length} open)`)}
+                {t(`1. Hộp thư vấn đề (${openIssues.length} chưa xử lý)`, `1. Issue Inbox (${openIssues.length} open)`)}
               </h2>
               <p className="text-[12px] text-[#556250]">
                 {t(
@@ -218,6 +226,21 @@ export function AdminOperationsHome({
                     <span className="font-mono font-bold text-[#1D251A]">#{item.id}</span>
                     <span
                       className={`text-[10.5px] font-semibold px-1.5 py-0.5 rounded-[3px] border ${
+                        item.severity === 'cao'
+                          ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
+                          : item.severity === 'trung_binh'
+                            ? 'bg-[#FEF6E4] text-[#945804] border-[#E5C17A]'
+                            : 'bg-[#F4F5F0] text-[#556250] border-[#CFDABC]'
+                      }`}
+                    >
+                      {item.severity === 'cao'
+                        ? t('Cao', 'High')
+                        : item.severity === 'trung_binh'
+                          ? t('Trung bình', 'Medium')
+                          : t('Thấp', 'Low')}
+                    </span>
+                    <span
+                      className={`text-[10.5px] font-semibold px-1.5 py-0.5 rounded-[3px] border ${
                         item.status === 'moi'
                           ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
                           : item.status === 'dang_xu_ly'
@@ -244,7 +267,7 @@ export function AdminOperationsHome({
                   </span>
                   <button
                     type="button"
-                    onClick={() => onNavigate('inbox')}
+                    onClick={() => (onOpenIssue ? onOpenIssue(item.id) : onNavigate('inbox'))}
                     className="text-[11.5px] font-semibold text-[#2A581B] hover:underline cursor-pointer"
                   >
                     {t('Xử lý →', 'Respond →')}
@@ -605,7 +628,7 @@ export function VerificationHome({
             className="px-3 py-1.5 text-[12px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#945804] border border-[#E59A1A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <MessageSquarePlus className="w-3.5 h-3.5" />
-            {t('Đặt câu hỏi kiểm toán', 'Raise audit finding')}
+            {t('Báo vấn đề', 'Report issue')}
           </button>
         </div>
 

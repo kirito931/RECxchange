@@ -117,7 +117,7 @@ export function HeaderBar({
           <button
             type="button"
             onClick={onOpenInbox}
-            title={t('Mở Hộp thư sự cố', 'Open Issue Inbox')}
+            title={t('Mở Hộp thư vấn đề', 'Open Issue Inbox')}
             className="px-2.5 sm:px-3 py-2 text-[12px] font-semibold bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <Inbox className="w-3.5 h-3.5" />
@@ -132,7 +132,7 @@ export function HeaderBar({
           <button
             type="button"
             onClick={() => onOpenReportModal()}
-            title={t('Báo cáo sự cố hoặc gửi câu hỏi cho Quản trị', 'Report issue or question to Admin')}
+            title={t('Báo vấn đề hoặc đặt câu hỏi cho Quản trị', 'Report issue or question to Admin')}
             className="px-2.5 sm:px-3 py-2 text-[12px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#945804] border border-[#E5C17A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <MessageSquarePlus className="w-3.5 h-3.5" />

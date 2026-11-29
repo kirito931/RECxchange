@@ -176,13 +176,22 @@ apiRouter.get('/dashboard', async (req, res) => {
   const visibleIssues =
     actor.role === 'quan_tri'
       ? allIssues
-      : allIssues.filter(
-          (i) =>
-            i.reporter_email === actor.email ||
-            i.reporter_role === actor.role ||
-            ((actor.role === 'kiem_toan_vien' || actor.role === 'don_vi_dang_ky') &&
-              i.reporter_role === 'audit_link')
-        );
+      : actor.role === 'nha_may'
+        ? allIssues.filter(
+            (i) =>
+              i.reporter_email === actor.email ||
+              i.reporter_role === 'nha_may' ||
+              (i.site_id === snap.site.ma_he &&
+                (i.reporter_role === 'audit_link' ||
+                  i.reporter_role === 'kiem_toan_vien' ||
+                  i.ref_type === 'hourly_record'))
+          )
+        : allIssues.filter(
+            (i) =>
+              i.reporter_email === actor.email ||
+              i.reporter_role === actor.role ||
+              i.reporter_role === 'audit_link'
+          );
   const openIssuesCount = visibleIssues.filter((i) => i.status !== 'da_xong').length;
 
   res.json({
@@ -1060,6 +1069,9 @@ apiRouter.get('/audit/:token', async (req, res) => {
   );
   const chainCheck = verifyHashChain(snap.hourly_records);
   await store.logAccess('kiem_toan_vien', `Khách truy cập (${link.label})`, 'audit_link_access', link.token);
+  const auditIssues = store
+    .getIssueReports()
+    .filter((i) => i.audit_link_token === link.token || (i.reporter_role === 'audit_link' && !i.audit_link_token));
   res.json({
     audit_link: link,
     read_only: true,
@@ -1068,10 +1080,11 @@ apiRouter.get('/audit/:token', async (req, res) => {
     hash_anchors: snap.hash_anchors,
     raw_rejected_count: snap.raw_telemetry_logs.filter((l) => l.verification_status === 'rejected')
       .length,
+    audit_issues: auditIssues,
   });
 });
 
-// Báo cáo vấn đề / sự cố dùng chung (Nhà máy, Đơn vị ĐK, Kiểm toán, Quản trị + Cổng kiểm toán chỉ đọc)
+// Báo vấn đề dùng chung (Nhà máy, Đơn vị ĐK, Kiểm toán, Quản trị + Cổng kiểm toán chỉ đọc)
 const IssueCreateSchema = z.object({
   category: z.enum(['so_lieu', 'thiet_bi', 'ho_so', 'khac']),
   severity: z.enum(['thap', 'trung_binh', 'cao']).default('trung_binh'),
@@ -1079,23 +1092,35 @@ const IssueCreateSchema = z.object({
   ref_type: z.enum(['hourly_record', 'telemetry', 'dossier', 'general']).optional(),
   ref_label: z.string().trim().max(180).nullable().optional(),
   ref_hash: z.string().trim().max(128).nullable().optional(),
+  reporter_contact_name: z.string().trim().max(120).optional(),
+  reporter_contact_email: z.string().trim().max(160).optional(),
 });
 
 apiRouter.get('/issues', async (req, res) => {
   const actor = requireAuth(req, res);
   if (!actor) return;
   await store.syncFromSupabase();
+  const snap = store.getSnapshot();
   const allIssues = store.getIssueReports();
   const issues =
     actor.role === 'quan_tri'
       ? allIssues
-      : allIssues.filter(
-          (i) =>
-            i.reporter_email === actor.email ||
-            i.reporter_role === actor.role ||
-            ((actor.role === 'kiem_toan_vien' || actor.role === 'don_vi_dang_ky') &&
-              i.reporter_role === 'audit_link')
-        );
+      : actor.role === 'nha_may'
+        ? allIssues.filter(
+            (i) =>
+              i.reporter_email === actor.email ||
+              i.reporter_role === 'nha_may' ||
+              (i.site_id === snap.site.ma_he &&
+                (i.reporter_role === 'audit_link' ||
+                  i.reporter_role === 'kiem_toan_vien' ||
+                  i.ref_type === 'hourly_record'))
+          )
+        : allIssues.filter(
+            (i) =>
+              i.reporter_email === actor.email ||
+              i.reporter_role === actor.role ||
+              i.reporter_role === 'audit_link'
+          );
   res.json({
     issues,
     open_count: issues.filter((i) => i.status !== 'da_xong').length,
@@ -1115,7 +1140,12 @@ apiRouter.post('/issues', async (req, res) => {
     reporter_role: actor.role,
     reporter_name: `${actor.full_name} (${actor.email})`,
     reporter_email: actor.email,
-    ...parsed.data,
+    category: parsed.data.category,
+    severity: parsed.data.severity,
+    description: parsed.data.description,
+    ref_type: parsed.data.ref_type,
+    ref_label: parsed.data.ref_label,
+    ref_hash: parsed.data.ref_hash,
   });
   await store.logAccess(
     actor.role,
@@ -1145,12 +1175,52 @@ apiRouter.patch('/issues/:id', async (req, res) => {
   }
   try {
     await store.syncFromSupabase();
-    const updated = await store.updateIssueReport(issueId, parsed.data);
+    const updated = await store.updateIssueReport(
+      issueId,
+      parsed.data,
+      `${actor.full_name} (${actor.email})`
+    );
     await store.logAccess(
       actor.role,
       `${actor.full_name} (${actor.email})`,
       'update_issue',
       `#${updated.id} -> ${updated.status}`
+    );
+    res.json(updated);
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : 'Không tìm thấy báo cáo.' });
+  }
+});
+
+// Phản hồi tiếp trong cùng một báo cáo (Nhà máy cung cấp thêm thông tin / Quản trị trao đổi tiếp)
+apiRouter.post('/issues/:id/reply', async (req, res) => {
+  const actor = requireAuth(req, res);
+  if (!actor) return;
+  const issueId = Number(req.params.id);
+  if (!Number.isInteger(issueId) || issueId <= 0) {
+    res.status(400).json({ error: 'Mã báo cáo không hợp lệ.' });
+    return;
+  }
+  const schema = z.object({
+    body: z.string().trim().min(2, 'Nội dung phản hồi cần tối thiểu 2 ký tự.').max(1500),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Nội dung phản hồi chưa hợp lệ.' });
+    return;
+  }
+  try {
+    await store.syncFromSupabase();
+    const updated = await store.appendIssueComment(
+      issueId,
+      { role: actor.role, name: `${actor.full_name} (${actor.email})` },
+      parsed.data.body
+    );
+    await store.logAccess(
+      actor.role,
+      `${actor.full_name} (${actor.email})`,
+      'reply_issue',
+      `#${updated.id}: ${parsed.data.body.slice(0, 60)}`
     );
     res.json(updated);
   } catch (err) {
@@ -1170,14 +1240,25 @@ apiRouter.post('/audit/:token/issues', async (req, res) => {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Nội dung báo cáo chưa hợp lệ.' });
     return;
   }
-  const reporterName = `Kiểm toán viên – ${link.label}`;
+  const contactName = parsed.data.reporter_contact_name?.trim();
+  const contactEmail = parsed.data.reporter_contact_email?.trim() || null;
+  const reporterName = contactName
+    ? `${contactName}${contactEmail ? ` (${contactEmail})` : ''} – ${link.label}`
+    : contactEmail
+      ? `Kiểm toán viên (${contactEmail}) – ${link.label}`
+      : `Kiểm toán viên – ${link.label}`;
   const report = await store.createIssueReport({
     reporter_role: 'audit_link',
     reporter_name: reporterName,
-    reporter_email: null,
-    ...parsed.data,
+    reporter_email: contactEmail,
+    audit_link_token: link.token,
+    category: parsed.data.category,
+    severity: parsed.data.severity,
+    description: parsed.data.description,
+    ref_type: parsed.data.ref_type,
+    ref_label: parsed.data.ref_label,
+    ref_hash: parsed.data.ref_hash,
   });
-  // Ghi trực tiếp vào sổ nhật ký truy cập để nhà máy không thể xóa câu hỏi kiểm toán
   await store.logAccess(
     'kiem_toan_vien',
     reporterName,

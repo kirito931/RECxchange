@@ -602,7 +602,7 @@ export function TamperLogPage({
                             }
                             className="text-[10.5px] font-semibold text-[#556250] hover:text-[#2A581B] whitespace-nowrap cursor-pointer"
                           >
-                            {t('Báo sự cố', 'Report')}
+                            {t('Báo vấn đề', 'Report')}
                           </button>
                         )}
                       </div>

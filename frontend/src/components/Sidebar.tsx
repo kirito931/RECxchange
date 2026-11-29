@@ -32,7 +32,7 @@ function getNavItemsForRole(role: UserRole): NavItemDef[] {
   if (role === 'quan_tri') {
     return [
       { id: 'overview', labelVi: 'Điều hành', labelEn: 'Operations', icon: BarChart3 },
-      { id: 'inbox', labelVi: 'Hộp thư sự cố', labelEn: 'Issue Inbox', icon: Inbox },
+      { id: 'inbox', labelVi: 'Hộp thư vấn đề', labelEn: 'Issue Inbox', icon: Inbox },
       { id: 'tamper', labelVi: 'Nhật ký chống sửa', labelEn: 'Integrity Log', icon: ShieldCheck },
       { id: 'reconciliation', labelVi: 'Đối chiếu nguồn', labelEn: 'Reconciliation', icon: GitCompareArrows },
       { id: 'hourly', labelVi: 'Sản lượng theo giờ', labelEn: 'Hourly Output', icon: Clock },
@@ -46,17 +46,17 @@ function getNavItemsForRole(role: UserRole): NavItemDef[] {
       { id: 'dossier', labelVi: 'Hồ sơ & báo cáo', labelEn: 'Dossier & Reports', icon: FileCheck2 },
       { id: 'hourly', labelVi: 'Sản lượng theo giờ', labelEn: 'Hourly Output', icon: Clock },
       { id: 'reconciliation', labelVi: 'Đối chiếu nguồn', labelEn: 'Reconciliation', icon: GitCompareArrows },
-      { id: 'inbox', labelVi: 'Báo cáo đã gửi', labelEn: 'My Reports', icon: Inbox },
+      { id: 'inbox', labelVi: 'Vấn đề & câu hỏi', labelEn: 'Issues & Q&A', icon: Inbox },
     ];
   }
-  // Nhà máy (khách hàng): Vận hành -> Đối chiếu -> Hồ sơ -> Sản lượng -> Nhật ký -> Báo cáo sự cố
+  // Nhà máy (khách hàng): Vận hành -> Đối chiếu -> Hồ sơ -> Sản lượng -> Nhật ký -> Báo vấn đề
   return [
     { id: 'overview', labelVi: 'Tổng quan', labelEn: 'Overview', icon: BarChart3 },
     { id: 'reconciliation', labelVi: 'Đối chiếu nguồn', labelEn: 'Reconciliation', icon: GitCompareArrows },
     { id: 'dossier', labelVi: 'Hồ sơ & báo cáo', labelEn: 'Dossier & Reports', icon: FileCheck2 },
     { id: 'hourly', labelVi: 'Sản lượng theo giờ', labelEn: 'Hourly Output', icon: Clock },
     { id: 'tamper', labelVi: 'Nhật ký chống sửa', labelEn: 'Integrity Log', icon: ShieldCheck },
-    { id: 'inbox', labelVi: 'Báo cáo sự cố', labelEn: 'Issue Reports', icon: Inbox },
+    { id: 'inbox', labelVi: 'Báo vấn đề', labelEn: 'Issues', icon: Inbox },
   ];
 }
 
