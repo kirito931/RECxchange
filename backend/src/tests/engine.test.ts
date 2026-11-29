@@ -8,6 +8,7 @@ import {
   canonicalizeTelemetryFixed2,
   computeHourlyRecordHash,
   generateDeviceKeyPair,
+  normalizeIsoUtc7,
   signTelemetry,
   verifyHashChain,
   verifyTelemetrySignature,
@@ -22,6 +23,31 @@ import {
 import { apiRouter } from '../routes/api.js';
 import { createSeedSnapshot } from '../storage/seed.js';
 import { store } from '../storage/store.js';
+
+test('Chuẩn hóa timestamptz UTC (+00:00 / Z) & numeric của Postgres không làm lệch chuỗi SHA-256', () => {
+  assert.equal(normalizeIsoUtc7('2026-01-14T23:00:00+00:00'), '2026-01-15T06:00:00+07:00');
+  assert.equal(normalizeIsoUtc7('2026-01-14T23:00:00.000Z'), '2026-01-15T06:00:00+07:00');
+  assert.equal(normalizeIsoUtc7('2026-01-15T06:00:00+07:00'), '2026-01-15T06:00:00+07:00');
+
+  const seed = createSeedSnapshot();
+  // Giả lập toàn bộ 13 bản ghi được Postgres trả về ở dạng timestamptz UTC (+00:00) và numeric chuỗi ("22.000")
+  const pgRoundTrip = seed.hourly_records.map((r) => ({
+    ...r,
+    bat_dau: new Date(r.bat_dau).toISOString().replace('.000Z', '+00:00'),
+    ket_thuc: new Date(r.ket_thuc).toISOString().replace('.000Z', '+00:00'),
+    tong_phat_kwh: (r.tong_phat_kwh !== null ? r.tong_phat_kwh.toFixed(3) : null) as unknown as number | null,
+    ban_luoi_kwh: (r.ban_luoi_kwh !== null ? r.ban_luoi_kwh.toFixed(3) : null) as unknown as number | null,
+    mua_luoi_kwh: (r.mua_luoi_kwh !== null ? r.mua_luoi_kwh.toFixed(3) : null) as unknown as number | null,
+    tu_dung_kwh: (r.tu_dung_kwh !== null ? r.tu_dung_kwh.toFixed(3) : null) as unknown as number | null,
+    giam_sat_ban_luoi_kwh: (r.giam_sat_ban_luoi_kwh !== null ? r.giam_sat_ban_luoi_kwh.toFixed(3) : null) as unknown as number | null,
+    lech_nguon_pct: (r.lech_nguon_pct !== null ? r.lech_nguon_pct.toFixed(2) : null) as unknown as number | null,
+  }));
+
+  const check = verifyHashChain(pgRoundTrip);
+  assert.equal(check.valid, true);
+  assert.equal(check.total_checked, 13);
+  assert.equal(check.broken_indices.length, 0);
+});
 
 test('ECDSA P-256: Ký & xác minh đúng chuẩn Canonical JSON và dự phòng ESP32 %.2f', () => {
   const { publicKeyPem, privateKeyPem } = generateDeviceKeyPair();

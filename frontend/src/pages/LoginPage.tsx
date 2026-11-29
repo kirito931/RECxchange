@@ -273,7 +273,7 @@ export function LoginPage({
               <ShieldCheck className="w-3.5 h-3.5 text-[#2A581B]" />
               {t('Phiên ký số · 4 nhóm quyền', 'Signed session · 4 roles')}
             </span>
-            <span className="font-mono font-semibold text-[#1E4412]">v3.7</span>
+            <span className="font-mono font-semibold text-[#1E4412]">v3.7.1</span>
           </div>
         </div>
       </div>

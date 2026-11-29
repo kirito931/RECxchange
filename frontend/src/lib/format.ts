@@ -13,32 +13,37 @@ export function formatNum(
   });
 }
 
+function toUtc7Date(iso: string): Date | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms + 7 * 60 * 60 * 1000);
+}
+
 export function formatDateVn(iso: string): string {
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
-  try {
-    return new Date(iso).toLocaleDateString('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    });
-  } catch {
-    return iso;
+  const vn = toUtc7Date(iso);
+  if (vn) {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(vn.getUTCDate())}/${pad(vn.getUTCMonth() + 1)}/${vn.getUTCFullYear()}`;
   }
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
 export function formatHourLabel(iso: string): string {
+  const vn = toUtc7Date(iso);
+  if (vn) return `${vn.getUTCHours()}h`;
   const m = iso.match(/T(\d{2}):/);
-  if (m) return `${Number(m[1])}h`;
-  const d = new Date(iso);
-  return `${(d.getUTCHours() + 7) % 24}h`;
+  return m ? `${Number(m[1])}h` : iso;
 }
 
 export function formatHourRange(startIso: string, endIso: string): string {
-  const s = startIso.match(/T(\d{2}:\d{2})/)?.[1] || startIso;
-  const e = endIso.match(/T(\d{2}:\d{2})/)?.[1] || endIso;
-  return `${s} – ${e}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const fmtHm = (iso: string) => {
+    const vn = toUtc7Date(iso);
+    if (vn) return `${pad(vn.getUTCHours())}:${pad(vn.getUTCMinutes())}`;
+    return iso.match(/T(\d{2}:\d{2})/)?.[1] || iso;
+  };
+  return `${fmtHm(startIso)} – ${fmtHm(endIso)}`;
 }
 
 export function formatTimeShort(iso: string): string {

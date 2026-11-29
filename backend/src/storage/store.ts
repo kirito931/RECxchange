@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { env, isSupabaseConfigured } from '../config/env.js';
-import { GENESIS_HASH, computeHourlyRecordHash } from '../crypto/signing.js';
+import { GENESIS_HASH, computeHourlyRecordHash, normalizeIsoUtc7 } from '../crypto/signing.js';
 import {
   buildHourlySlotKey,
   extractPeriodYearMonth,
@@ -429,8 +429,8 @@ class RecxStore {
       id: Number(r.id),
       chain_index: Number(r.chain_index),
       ma_he: r.ma_he,
-      bat_dau: r.bat_dau,
-      ket_thuc: r.ket_thuc,
+      bat_dau: normalizeIsoUtc7(String(r.bat_dau)),
+      ket_thuc: normalizeIsoUtc7(String(r.ket_thuc)),
       tong_phat_kwh: r.tong_phat_kwh !== null ? Number(r.tong_phat_kwh) : null,
       ban_luoi_kwh: r.ban_luoi_kwh !== null ? Number(r.ban_luoi_kwh) : null,
       mua_luoi_kwh: r.mua_luoi_kwh !== null ? Number(r.mua_luoi_kwh) : null,
@@ -950,6 +950,11 @@ class RecxStore {
   }
 
   public async appendHourlyCore(core: HourlyRecordCore): Promise<HourlyRecord> {
+    const normalizedCore: HourlyRecordCore = {
+      ...core,
+      bat_dau: normalizeIsoUtc7(core.bat_dau),
+      ket_thuc: normalizeIsoUtc7(core.ket_thuc),
+    };
     let record!: HourlyRecord;
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -960,14 +965,14 @@ class RecxStore {
       const last = sorted.length > 0 ? sorted[sorted.length - 1] : null;
       const chain_index = last ? last.chain_index + 1 : 1;
       const prev_hash = last ? last.record_hash : GENESIS_HASH;
-      const record_hash = computeHourlyRecordHash(core, prev_hash);
+      const record_hash = computeHourlyRecordHash(normalizedCore, prev_hash);
       const nextId =
         this.state.hourly_records.length > 0
           ? Math.max(...this.state.hourly_records.map((r) => r.id)) + 1
           : 1;
 
       record = {
-        ...core,
+        ...normalizedCore,
         id: nextId,
         chain_index,
         prev_hash,

@@ -104,29 +104,56 @@ export function verifyTelemetrySignature(
 }
 
 /**
+ * Chuẩn hóa mọi chuỗi thời gian ISO (UTC +00:00 / Z hoặc +07:00 từ Postgres timestamptz)
+ * về đúng định dạng cố định UTC+7: YYYY-MM-DDTHH:mm:ss+07:00 (không phụ thuộc múi giờ máy chủ).
+ */
+export function normalizeIsoUtc7(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  const vn = new Date(ms + 7 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${vn.getUTCFullYear()}-${pad(vn.getUTCMonth() + 1)}-${pad(vn.getUTCDate())}` +
+    `T${pad(vn.getUTCHours())}:${pad(vn.getUTCMinutes())}:${pad(vn.getUTCSeconds())}+07:00`
+  );
+}
+
+function normalizeHashNumber(val: number | string | null | undefined): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return null;
+  // Loại bỏ -0 và sai số chuỗi numeric("22.000") của Postgres
+  const rounded = Number(n.toFixed(6));
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
  * Tính mã băm SHA-256 nối chuỗi cho bản ghi kho lưu trữ chống sửa (Append-Only):
  * Hash_h = SHA-256(dữ liệu chuẩn hóa bản ghi h + Hash_{h-1})
  */
 export function computeHourlyRecordHash(core: HourlyRecordCore, prevHash: string): string {
   const ordered = {
     adjustment_reason: core.adjustment_reason ?? null,
-    ban_luoi_kwh: core.ban_luoi_kwh ?? null,
-    bat_dau: core.bat_dau,
+    ban_luoi_kwh: normalizeHashNumber(core.ban_luoi_kwh),
+    bat_dau: normalizeIsoUtc7(core.bat_dau),
     evidence_note: core.evidence_note ?? null,
     flag_reasons: core.flag_reasons ?? [],
-    giam_sat_ban_luoi_kwh: core.giam_sat_ban_luoi_kwh ?? null,
-    ket_thuc: core.ket_thuc,
-    lech_nguon_pct: core.lech_nguon_pct ?? null,
+    giam_sat_ban_luoi_kwh: normalizeHashNumber(core.giam_sat_ban_luoi_kwh),
+    ket_thuc: normalizeIsoUtc7(core.ket_thuc),
+    lech_nguon_pct: normalizeHashNumber(core.lech_nguon_pct),
     ma_he: core.ma_he,
-    mua_luoi_kwh: core.mua_luoi_kwh ?? null,
+    mua_luoi_kwh: normalizeHashNumber(core.mua_luoi_kwh),
     muc_du_lieu: core.muc_du_lieu,
     nguon_ban_luoi: core.nguon_ban_luoi,
     nguon_tong_phat: core.nguon_tong_phat,
     record_type: core.record_type,
-    ref_record_id: core.ref_record_id ?? null,
-    tong_phat_kwh: core.tong_phat_kwh ?? null,
+    ref_record_id:
+      core.ref_record_id !== null && core.ref_record_id !== undefined
+        ? Number(core.ref_record_id)
+        : null,
+    tong_phat_kwh: normalizeHashNumber(core.tong_phat_kwh),
     trang_thai: core.trang_thai,
-    tu_dung_kwh: core.tu_dung_kwh ?? null,
+    tu_dung_kwh: normalizeHashNumber(core.tu_dung_kwh),
   };
   return crypto
     .createHash('sha256')
