@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { Sidebar } from './components/Sidebar';
 import { api } from './lib/api';
 import { clearSession, loadSession } from './lib/auth';
+import { translateBlockReason, useI18n } from './lib/i18n';
 import { openPrintableDossierPdf } from './lib/pdfExport';
 import { AuditReadOnlyPage } from './pages/AuditReadOnlyPage';
 import { DossierReportPage } from './pages/DossierReportPage';
@@ -30,6 +32,7 @@ function safeDecodeUriSegment(raw: string): string {
 }
 
 export default function App() {
+  const { t } = useI18n();
   const [pathname, setPathname] = useState(window.location.pathname);
   const [pendingRole, setPendingRole] = useState<UserRole>(() => parseRoleQuery());
   const [session, setSession] = useState<AuthSession | null>(() => loadSession());
@@ -105,16 +108,22 @@ export default function App() {
 
   // 5. Đường dẫn không tồn tại -> trang 404 rõ ràng kèm nút quay về Trang chủ
   return (
-    <div className="min-h-screen w-full bg-[#F9FAF4] text-[#1D251A] flex items-center justify-center p-6">
+    <div className="min-h-screen w-full bg-[#F9FAF4] text-[#1D251A] flex items-center justify-center p-6 relative">
+      <div className="absolute top-4 right-4">
+        <LanguageSwitcher variant="default" />
+      </div>
       <div className="max-w-md w-full bg-white border border-[#CFDABC] border-t-[4px] border-t-[#2A581B] rounded-[10px] p-6 sm:p-7 shadow-sm space-y-4 text-center">
         <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#EEF4E4] border border-[#B8D496] font-mono text-[16px] font-bold text-[#2A581B] mx-auto">
           404
         </div>
         <div className="space-y-1.5">
-          <h1 className="text-[18px] font-bold text-[#142211]">Không tìm thấy trang yêu cầu</h1>
+          <h1 className="text-[18px] font-bold text-[#142211]">
+            {t('Không tìm thấy trang yêu cầu', 'Page not found')}
+          </h1>
           <p className="text-[13px] text-[#556250] leading-relaxed">
-            Đường dẫn <span className="font-mono text-[#2A581B] break-all">{pathname}</span> không
-            tồn tại trên hệ thống RECxchange.
+            {t('Đường dẫn', 'Path')}{' '}
+            <span className="font-mono text-[#2A581B] break-all">{pathname}</span>{' '}
+            {t('không tồn tại trên hệ thống RECxchange.', 'does not exist on RECxchange.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -123,14 +132,14 @@ export default function App() {
             onClick={() => navigate('/')}
             className="px-4 py-2 text-[13px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[6px] cursor-pointer"
           >
-            Về trang chủ
+            {t('Về trang chủ', 'Go home')}
           </button>
           <button
             type="button"
             onClick={() => navigate('/login')}
             className="px-4 py-2 text-[13px] font-semibold bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#B8D496] rounded-[6px] cursor-pointer"
           >
-            Đăng nhập hệ thống
+            {t('Đăng nhập hệ thống', 'Sign in')}
           </button>
         </div>
       </div>
@@ -148,6 +157,7 @@ const SIDEBAR_MAX_W = 340;
 const SIDEBAR_DEFAULT_W = 256;
 
 function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
+  const { lang, t } = useI18n();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
@@ -264,19 +274,19 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
 
   async function handleQuickExport() {
     if (dashboard && dashboard.export_blocked) {
-      notify(
-        dashboard.block_reason || 'Đang khóa xuất hồ sơ do chưa đạt đủ 4 điều kiện cổng kiểm tra.',
-        'err'
-      );
+      notify(translateBlockReason(dashboard.block_reason, lang), 'err');
       return;
     }
     try {
       const dossier = await api.getDossier(true, 'pdf');
-      openPrintableDossierPdf(dossier);
+      openPrintableDossierPdf(dossier, lang);
       void fetchDashboard();
-      notify('Đã xuất Hồ sơ điện sạch (PDF sẵn sàng in & lưu).');
+      notify(t('Đã mở bản in PDF hồ sơ điện sạch.', 'Opened printable PDF dossier.'));
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Không thể xuất hồ sơ', 'err');
+      notify(
+        err instanceof Error ? err.message : t('Không thể xuất hồ sơ', 'Unable to export dossier'),
+        'err'
+      );
     }
   }
 
@@ -362,7 +372,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
               onClick={() => setToast(null)}
               className="text-[11px] font-bold shrink-0 cursor-pointer opacity-70 hover:opacity-100"
             >
-              ĐÓNG
+              {t('ĐÓNG', 'CLOSE')}
             </button>
           </div>
         )}
@@ -371,7 +381,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
           {error && !dashboard ? (
             <div className="bg-white border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-6 max-w-xl">
               <h2 className="text-[15px] font-bold text-[#A8271E]">
-                Chưa kết nối được với RECxchange Backend API
+                {t('Chưa kết nối được với RECxchange API', 'Cannot reach RECxchange API')}
               </h2>
               <p className="mt-1.5 text-[13px] text-[#556250]">{error}</p>
               <button
@@ -379,11 +389,13 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
                 onClick={() => void fetchDashboard()}
                 className="mt-3 px-4 py-2 text-[12.5px] font-semibold bg-[#2A581B] text-white rounded-[4px] cursor-pointer"
               >
-                Thử kết nối lại
+                {t('Thử kết nối lại', 'Retry')}
               </button>
             </div>
           ) : !dashboard ? (
-            <div className="text-[13px] text-[#556250]">Đang tải dữ liệu hệ thống RECxchange...</div>
+            <div className="text-[13px] text-[#556250]">
+              {t('Đang tải dữ liệu hệ thống...', 'Loading system data...')}
+            </div>
           ) : (
             <>
               {activeTab === 'overview' && (

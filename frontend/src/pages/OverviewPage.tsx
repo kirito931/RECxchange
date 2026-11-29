@@ -30,6 +30,7 @@ import {
   isManualReplacement,
   recordStatusDisplay,
 } from '../lib/format';
+import { translateBlockReason, translateRejectReason, useI18n } from '../lib/i18n';
 import type { DashboardPayload, NavTab, UserRole } from '../types/recx';
 
 interface OverviewPageProps {
@@ -39,6 +40,7 @@ interface OverviewPageProps {
 }
 
 export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps) {
+  const { lang, t } = useI18n();
   const {
     kpis,
     effective_hourly,
@@ -119,7 +121,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
       isManual,
       isExplained,
       barColor,
-      statusLabel: recordStatusDisplay(r).label,
+      statusLabel: recordStatusDisplay(r, lang).label,
       trang_thai: r.trang_thai,
       lech_pct: r.lech_nguon_pct,
     };
@@ -142,8 +144,13 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
       {export_blocked && (
         <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-[13px] text-[#A8271E]">
-            <strong>Khóa xuất hồ sơ ({passedGates}/{totalGates} điều kiện đạt):</strong>{' '}
-            {block_reason || 'Chưa đạt đủ điều kiện kiểm tra toàn vẹn hoặc đối chiếu EVN.'}
+            <strong>
+              {t(
+                `Khóa xuất hồ sơ (${passedGates}/${totalGates} điều kiện đạt):`,
+                `Export locked (${passedGates}/${totalGates} checks passed):`
+              )}
+            </strong>{' '}
+            {translateBlockReason(block_reason, lang)}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -151,7 +158,9 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
               onClick={() => onNavigate(chain_integrity.valid ? 'dossier' : 'tamper')}
               className="px-3 py-1.5 text-[12px] font-semibold bg-[#C8372D] text-white rounded-[4px] cursor-pointer"
             >
-              {chain_integrity.valid ? 'Xem điều kiện khóa' : 'Mở Nhật ký chống sửa'}
+              {chain_integrity.valid
+                ? t('Xem điều kiện khóa', 'View lock checks')
+                : t('Mở Nhật ký chống sửa', 'Open Integrity Log')}
             </button>
           </div>
         </div>
@@ -161,28 +170,37 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#2A581B] rounded-[4px] p-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-[12px] font-medium text-[#556250]">Tổng sản lượng phát</div>
+            <div className="text-[12px] font-medium text-[#556250]">
+              {t('Tổng sản lượng phát', 'Total generation')}
+            </div>
             <span className="text-[10.5px] font-mono px-1.5 py-0.5 bg-[#EEF4E4] text-[#2A581B] rounded-[2px]">
-              {activeDate === 'all' ? `${uniqueDates.length} ngày` : activeDate}
+              {activeDate === 'all'
+                ? `${uniqueDates.length} ${t('ngày', 'days')}`
+                : activeDate}
             </span>
           </div>
           <div className="mt-1.5 text-[26px] sm:text-[28px] font-bold tracking-tight text-[#1D251A] tabular-nums leading-none">
-            {formatNum(activeGenKwh, 1)}{' '}
+            {formatNum(activeGenKwh, 1, lang)}{' '}
             <span className="text-[15px] font-semibold text-[#556250]">kWh</span>
           </div>
           <div className="mt-2 text-[11.5px] font-medium tabular-nums">
             {chain_integrity.valid ? (
               <span className="text-[#2A581B]">
-                Tự dùng đủ điều kiện: {formatNum(activeSelfUseKwh, 1)} kWh
+                {t('Tự dùng đủ điều kiện:', 'Eligible self-use:')}{' '}
+                {formatNum(activeSelfUseKwh, 1, lang)} kWh
               </span>
             ) : (
-              <span className="text-[#A8271E]">Đang khóa hồ sơ (chuỗi bị lỗi)</span>
+              <span className="text-[#A8271E]">
+                {t('Đang khóa hồ sơ (chuỗi lỗi)', 'Export locked (chain error)')}
+              </span>
             )}
           </div>
         </div>
 
         <div className="bg-white border border-[#CFDABC] border-t-[3px] border-t-[#68A82E] rounded-[4px] p-4">
-          <div className="text-[12px] font-medium text-[#556250]">Giờ khớp 3 nguồn (tự động)</div>
+          <div className="text-[12px] font-medium text-[#556250]">
+            {t('Giờ khớp 3 nguồn (tự động)', '3-source matched hours (auto)')}
+          </div>
           <div className="mt-1.5 text-[26px] sm:text-[28px] font-bold tracking-tight text-[#2A581B] tabular-nums leading-none">
             {activeAutoMatched3}{' '}
             <span className="text-[17px] text-[#7D8C75] font-semibold">/ {activeRows.length}</span>
@@ -190,16 +208,18 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
           <div className="mt-2 text-[11.5px] text-[#556250]">
             {activeExplainedCount > 0 || activeManualCount > 0 ? (
               <span className="font-medium text-[#354430]">
-                {activeExplainedCount > 0 ? `${activeExplainedCount} giải trình` : ''}
+                {activeExplainedCount > 0
+                  ? `${activeExplainedCount} ${t('giải trình', 'explained')}`
+                  : ''}
                 {activeExplainedCount > 0 && activeManualCount > 0 ? ' · ' : ''}
                 {activeManualCount > 0 ? (
                   <span className="text-[#6B46C1] font-semibold">
-                    {activeManualCount} nhập tay thay thế
+                    {activeManualCount} {t('nhập tay thay thế', 'manual replacement')}
                   </span>
                 ) : null}
               </span>
             ) : (
-              'Inverter · Công tơ EVN · Bộ giám sát IoT'
+              t('Inverter · Công tơ EVN · IoT', 'Inverter · EVN Meter · IoT')
             )}
           </div>
         </div>
@@ -209,15 +229,17 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
           onClick={() => onNavigate('reconciliation')}
           className="text-left bg-white hover:bg-[#FEFBF3] border border-[#CFDABC] border-t-[3px] border-t-[#E59A1A] rounded-[4px] p-4 cursor-pointer transition-colors"
         >
-          <div className="text-[12px] font-medium text-[#556250]">Giờ bị gắn cờ</div>
+          <div className="text-[12px] font-medium text-[#556250]">
+            {t('Giờ bị gắn cờ', 'Flagged hours')}
+          </div>
           <div className="mt-1.5 text-[26px] sm:text-[28px] font-bold tracking-tight text-[#C8820E] tabular-nums leading-none">
             {activeFlagged.length}
           </div>
           <div className="mt-2 text-[11.5px] text-[#9E6005] flex items-center justify-between">
             <span>
               {activeDate === 'all'
-                ? 'Không tự động vào hồ sơ'
-                : `Toàn kỳ: ${kpis.gio_bi_gan_co} giờ bị gắn cờ`}
+                ? t('Chưa đưa vào hồ sơ', 'Excluded from dossier')
+                : t(`Toàn kỳ: ${kpis.gio_bi_gan_co} giờ`, `All periods: ${kpis.gio_bi_gan_co}h`)}
             </span>
             <ArrowRight className="w-3.5 h-3.5" />
           </div>
@@ -228,12 +250,14 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
           onClick={() => onNavigate('tamper')}
           className="text-left bg-white hover:bg-[#FDF8F8] border border-[#CFDABC] border-t-[3px] border-t-[#C8372D] rounded-[4px] p-4 cursor-pointer transition-colors"
         >
-          <div className="text-[12px] font-medium text-[#556250]">Bản ghi bị từ chối</div>
+          <div className="text-[12px] font-medium text-[#556250]">
+            {t('Gói tin bị từ chối', 'Rejected packets')}
+          </div>
           <div className="mt-1.5 text-[26px] sm:text-[28px] font-bold tracking-tight text-[#C8372D] tabular-nums leading-none">
             {kpis.ban_ghi_bi_tu_choi}
           </div>
           <div className="mt-2 text-[11.5px] text-[#A8271E] flex items-center justify-between">
-            <span>Sai chữ ký ECDSA / Replay</span>
+            <span>{t('Sai chữ ký ECDSA / Replay', 'Bad ECDSA sig / Replay')}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </button>
@@ -245,11 +269,13 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#E5ECD9]">
             <div>
               <h2 className="text-[15px] font-bold text-[#1D251A]">
-                Sản lượng điện mặt trời theo giờ (kWh)
+                {t('Sản lượng điện mặt trời theo giờ (kWh)', 'Hourly solar generation (kWh)')}
               </h2>
               <p className="text-[12px] text-[#556250]">
-                Đối chiếu 3 nguồn theo giờ · Ngưỡng lệch IoT / EVN ≤{' '}
-                {formatNum(site.nguong_lech_pct, 1)}%
+                {t(
+                  `Đối chiếu 3 nguồn theo giờ · Ngưỡng lệch IoT / EVN ≤ ${formatNum(site.nguong_lech_pct, 1, lang)}%`,
+                  `3-source hourly check · IoT / EVN variance threshold ≤ ${formatNum(site.nguong_lech_pct, 1, lang)}%`
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -263,11 +289,13 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                   >
                     {uniqueDates.map((d) => (
                       <option key={d} value={d}>
-                        Ngày {d}
+                        {t('Ngày', 'Date')} {d}
                       </option>
                     ))}
                     {uniqueDates.length > 1 && (
-                      <option value="all">Tất cả ({uniqueDates.length} ngày)</option>
+                      <option value="all">
+                        {t(`Tất cả (${uniqueDates.length} ngày)`, `All (${uniqueDates.length} days)`)}
+                      </option>
                     )}
                   </select>
                 </label>
@@ -277,7 +305,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 onClick={() => onNavigate('hourly')}
                 className="text-[12px] font-semibold text-[#2A581B] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                Xem bảng chi tiết
+                {t('Xem bảng chi tiết', 'View table')}
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -308,24 +336,30 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                     return (
                       <div className="bg-[#1D251A] text-white px-3 py-2.5 rounded-[4px] border border-[#3B6E22] text-[12px] space-y-1">
                         <div className="font-bold text-[#F2A922] border-b border-white/15 pb-1">
-                          {d.date} · Khung giờ {d.hourLabel}
+                          {d.date} · {t('Khung giờ', 'Hour')} {d.hourLabel}
                         </div>
                         <div className="flex justify-between gap-4 tabular-nums">
-                          <span className="text-[#C8D9BA]">Tổng phát (Inverter):</span>
-                          <span className="font-semibold">{formatNum(d.tong_phat_kwh, 1)} kWh</span>
+                          <span className="text-[#C8D9BA]">
+                            {t('Tổng phát (Inverter):', 'Generation (Inverter):')}
+                          </span>
+                          <span className="font-semibold">{formatNum(d.tong_phat_kwh, 1, lang)} kWh</span>
                         </div>
                         <div className="flex justify-between gap-4 tabular-nums">
-                          <span className="text-[#C8D9BA]">Tự dùng tại chỗ:</span>
+                          <span className="text-[#C8D9BA]">
+                            {t('Tự dùng tại chỗ:', 'On-site self-use:')}
+                          </span>
                           <span className="font-semibold text-[#9CE25B]">
                             {d.trang_thai === 'bat_thuong_vat_ly'
-                              ? 'Loại trừ (vật lý)'
-                              : `${formatNum(d.tu_dung_kwh, 1)} kWh`}
+                              ? t('Loại trừ (lỗi vật lý)', 'Excluded (physical error)')
+                              : `${formatNum(d.tu_dung_kwh, 1, lang)} kWh`}
                           </span>
                         </div>
                         <div className="flex justify-between gap-4 tabular-nums">
-                          <span className="text-[#C8D9BA]">Bán lưới EVN / IoT:</span>
+                          <span className="text-[#C8D9BA]">
+                            {t('Bán lưới EVN / IoT:', 'Grid export EVN / IoT:')}
+                          </span>
                           <span>
-                            {formatNum(d.ban_luoi_kwh, 1)} / {formatNum(d.giam_sat_kwh, 1)} kWh
+                            {formatNum(d.ban_luoi_kwh, 1, lang)} / {formatNum(d.giam_sat_kwh, 1, lang)} kWh
                           </span>
                         </div>
                         <div className="pt-1 border-t border-white/15 text-[11.5px] font-semibold">
@@ -333,10 +367,13 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                             <span className="text-[#F6BE58]">
                               ⚑{' '}
                               {d.trang_thai === 'bat_thuong_vat_ly'
-                                ? 'Bất thường vật lý — loại khỏi hồ sơ'
+                                ? t('Lỗi vật lý — loại khỏi hồ sơ', 'Physical error — excluded')
                                 : d.trang_thai === 'thieu_du_lieu'
-                                  ? 'Thiếu dữ liệu nguồn — loại khỏi hồ sơ'
-                                  : `Bị gắn cờ: lệch nguồn ${formatNum(d.lech_pct, 1)}%`}
+                                  ? t('Thiếu dữ liệu — loại khỏi hồ sơ', 'Missing data — excluded')
+                                  : t(
+                                      `Lệch nguồn ${formatNum(d.lech_pct, 1, lang)}%`,
+                                      `Source variance ${formatNum(d.lech_pct, 1, lang)}%`
+                                    )}
                             </span>
                           ) : d.isManual ? (
                             <span className="text-[#D4BBFF]">◆ {d.statusLabel}</span>
@@ -385,27 +422,27 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
             <div className="flex flex-wrap items-center gap-3.5">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-[#68A82E] rounded-[2px] inline-block" />
-                Khớp 3 nguồn (tự động)
+                {t('Khớp 3 nguồn (tự động)', '3-source match (auto)')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-[#2B8A7E] rounded-[2px] inline-block" />
-                Đã giải trình
+                {t('Đã giải trình', 'Explained')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-[#7C5CBF] rounded-[2px] inline-block" />
-                Nhập tay thay thế
+                {t('Nhập tay thay thế', 'Manual replacement')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-[#E59A1A] rounded-[2px] inline-block" />
-                Lệch nguồn
+                {t('Lệch nguồn', 'Source mismatch')}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 bg-[#C8372D] rounded-[2px] inline-block" />
-                Bất thường / Thiếu nguồn
+                {t('Lỗi vật lý / Thiếu nguồn', 'Physical / Missing')}
               </span>
             </div>
             <span className="font-mono text-[11px] text-[#2A581B]">
-              Tự dùng = Tổng phát − Bán lưới
+              {t('Tự dùng = Tổng phát − Bán lưới', 'Self-use = Generation − Export')}
             </span>
           </div>
         </section>
@@ -413,27 +450,34 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
         <section className="xl:col-span-4 bg-white border border-[#CFDABC] rounded-[4px] p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
           <div className="space-y-3">
             <div className="pb-2.5 border-b border-[#E5ECD9] flex items-center justify-between">
-              <h2 className="text-[15px] font-bold text-[#1D251A]">Cảnh báo &amp; nhật ký</h2>
-              <span className="text-[11px] font-mono text-[#556250] uppercase">Trực tiếp</span>
+              <h2 className="text-[15px] font-bold text-[#1D251A]">
+                {t('Cảnh báo & nhật ký', 'Alerts & status')}
+              </h2>
+              <span className="text-[11px] font-mono text-[#556250] uppercase">
+                {t('Trực tiếp', 'Live')}
+              </span>
             </div>
 
             <div className="bg-[#FDF0EF] border border-[#E7B5B1] border-l-[4px] border-l-[#C8372D] rounded-[4px] p-3.5">
               <div className="flex items-center gap-2 text-[13px] font-bold text-[#A8271E]">
                 <ShieldX className="w-4 h-4 shrink-0" />
-                Bản ghi giả bị từ chối ({kpis.ban_ghi_bi_tu_choi})
+                {t(
+                  `Gói tin giả bị từ chối (${kpis.ban_ghi_bi_tu_choi})`,
+                  `Rejected packets (${kpis.ban_ghi_bi_tu_choi})`
+                )}
               </div>
               <p className="mt-1 text-[12px] text-[#59231F] leading-relaxed">
                 <span className="font-mono font-semibold">
                   {latestRejected ? formatDateTimeVn(latestRejected.server_received_at) : '—'}
                 </span>{' '}
-                · {latestRejected?.reject_reason || 'Sai chữ ký thiết bị.'}
+                · {translateRejectReason(latestRejected?.reject_reason, lang)}
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('tamper')}
                 className="mt-2 text-[11.5px] font-semibold text-[#A8271E] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                Mở nhật ký chống sửa
+                {t('Mở nhật ký chống sửa', 'Open integrity log')}
                 <ArrowRight className="w-3 h-3" />
               </button>
             </div>
@@ -442,13 +486,13 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
               <div className="flex items-center gap-2 text-[13px] font-bold text-[#945804]">
                 <Flag className="w-4 h-4 shrink-0" />
                 {allFlaggedHours.length > 0
-                  ? `${allFlaggedHours.length} giờ bị gắn cờ`
-                  : 'Không có giờ gắn cờ'}
+                  ? t(`${allFlaggedHours.length} giờ bị gắn cờ`, `${allFlaggedHours.length} flagged hour(s)`)
+                  : t('Không có giờ gắn cờ', 'No flagged hours')}
               </div>
               <p className="mt-1 text-[12px] text-[#5C3B09] leading-relaxed">
                 {allFlaggedHours.length > 0
-                  ? `${flaggedLabelList} — chưa đưa vào hồ sơ.`
-                  : 'Tất cả khung giờ đã qua đối chiếu.'}
+                  ? `${flaggedLabelList} — ${t('chưa đưa vào hồ sơ.', 'excluded from dossier.')}`
+                  : t('Tất cả khung giờ đã qua đối chiếu.', 'All hours reconciled.')}
               </p>
               {allFlaggedHours.length > 0 && (
                 <button
@@ -456,7 +500,9 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                   onClick={() => onNavigate('reconciliation')}
                   className="mt-2 text-[11.5px] font-semibold text-[#945804] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  {canEdit ? 'Mở Đối chiếu nguồn' : 'Xem chi tiết'}
+                  {canEdit
+                    ? t('Mở Đối chiếu nguồn', 'Open Reconciliation')
+                    : t('Xem chi tiết', 'View details')}
                   <ArrowRight className="w-3 h-3" />
                 </button>
               )}
@@ -477,19 +523,28 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 {!export_blocked ? (
                   <>
                     <FileCheck2 className="w-4 h-4 shrink-0" />
-                    Sẵn sàng xuất hồ sơ ({passedGates}/{totalGates})
+                    {t(
+                      `Sẵn sàng xuất hồ sơ (${passedGates}/${totalGates})`,
+                      `Ready to export (${passedGates}/${totalGates})`
+                    )}
                   </>
                 ) : (
                   <>
                     <Lock className="w-4 h-4 shrink-0" />
-                    Đang khóa xuất ({passedGates}/{totalGates})
+                    {t(
+                      `Đang khóa xuất (${passedGates}/${totalGates})`,
+                      `Export locked (${passedGates}/${totalGates})`
+                    )}
                   </>
                 )}
               </div>
               <p className="mt-1 text-[12px] text-[#32452A] leading-relaxed">
                 {!export_blocked
-                  ? 'SHA-256 hợp lệ · EVN < 2% · Mốc tròn giờ · Không lỗi vật lý.'
-                  : block_reason}
+                  ? t(
+                      'SHA-256 hợp lệ · EVN < 2% · Mốc tròn giờ · Không lỗi vật lý.',
+                      'SHA-256 valid · EVN < 2% · Whole-hour slots · No physical errors.'
+                    )
+                  : translateBlockReason(block_reason, lang)}
               </p>
               <button
                 type="button"
@@ -498,7 +553,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                   !export_blocked ? 'text-[#2A581B]' : 'text-[#A8271E]'
                 }`}
               >
-                Xem hồ sơ I-REC &amp; Scope 2
+                {t('Xem hồ sơ I-REC & Scope 2', 'Open I-REC & Scope 2 Dossier')}
                 <ArrowRight className="w-3 h-3" />
               </button>
             </div>
@@ -508,7 +563,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-medium text-[#1D251A]">
                 <Cpu className="w-3.5 h-3.5 text-[#2A581B]" />
-                Bộ giám sát {mainDevice?.dev_id || 'GW01'}
+                {t('Bộ giám sát', 'Gateway')} {mainDevice?.dev_id || 'GW01'}
               </span>
               <span className="font-mono text-[#2A581B]">seq #{mainDevice?.last_seq ?? 0}</span>
             </div>
@@ -519,7 +574,7 @@ export function OverviewPage({ dashboard, role, onNavigate }: OverviewPageProps)
                 ) : (
                   <AlertTriangle className="w-3.5 h-3.5 text-[#C8372D]" />
                 )}
-                Xác nhận mã băm gần nhất
+                {t('Xác nhận mã băm gần nhất', 'Latest hash anchor')}
               </span>
               <span className="font-mono text-[11px] whitespace-nowrap">
                 {latestAnchor ? formatDateTimeVn(latestAnchor.sent_at) : '—'}

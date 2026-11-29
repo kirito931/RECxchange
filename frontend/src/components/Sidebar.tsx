@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ROLE_META } from '../lib/format';
+import { translateRoleDesc, translateRoleShort, useI18n } from '../lib/i18n';
 import type { AuthSession, DashboardPayload, NavTab, UserRole } from '../types/recx';
 
 interface SidebarProps {
@@ -25,12 +25,12 @@ interface SidebarProps {
   widthPx: number;
 }
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof BarChart3 }> = [
-  { id: 'overview', label: 'Tổng quan', icon: BarChart3 },
-  { id: 'hourly', label: 'Sản lượng theo giờ', icon: Clock },
-  { id: 'reconciliation', label: 'Đối chiếu nguồn', icon: GitCompareArrows },
-  { id: 'tamper', label: 'Nhật ký chống sửa', icon: ShieldCheck },
-  { id: 'dossier', label: 'Hồ sơ & báo cáo', icon: FileCheck2 },
+const NAV_ITEMS: Array<{ id: NavTab; labelVi: string; labelEn: string; icon: typeof BarChart3 }> = [
+  { id: 'overview', labelVi: 'Tổng quan', labelEn: 'Overview', icon: BarChart3 },
+  { id: 'hourly', labelVi: 'Sản lượng theo giờ', labelEn: 'Hourly Output', icon: Clock },
+  { id: 'reconciliation', labelVi: 'Đối chiếu nguồn', labelEn: 'Reconciliation', icon: GitCompareArrows },
+  { id: 'tamper', labelVi: 'Nhật ký chống sửa', labelEn: 'Integrity Log', icon: ShieldCheck },
+  { id: 'dossier', labelVi: 'Hồ sơ & báo cáo', labelEn: 'Dossier & Reports', icon: FileCheck2 },
 ];
 
 export function Sidebar({
@@ -44,6 +44,7 @@ export function Sidebar({
   onCloseMobile,
   widthPx,
 }: SidebarProps) {
+  const { lang, t } = useI18n();
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const flaggedCount = dashboard?.kpis.gio_bi_gan_co ?? 0;
   const rejectedCount = dashboard?.kpis.ban_ghi_bi_tu_choi ?? 0;
@@ -71,17 +72,16 @@ export function Sidebar({
 
   const content = (
     <div className="h-full w-full bg-[#265018] text-white flex flex-col select-none overflow-hidden">
-      {/* Đầu sidebar: Nhấn vào Logo quay về Tổng quan */}
       <div className="px-3.5 lg:px-4 py-4 border-b border-[#376A24]/70 flex items-center justify-between gap-2 shrink-0">
         <button
           type="button"
           onClick={() => handleSelect('overview')}
-          title="Quay về trang Tổng quan"
+          title={t('Quay về trang Tổng quan', 'Back to Overview')}
           className="flex items-center gap-2.5 lg:gap-3 text-left hover:opacity-90 transition-opacity cursor-pointer min-w-0"
         >
           <img
             src="/greenfarm-logo.jpg"
-            alt="Logo GreenFarm"
+            alt="GreenFarm Logo"
             className="w-9 h-9 lg:w-10 lg:h-10 rounded-full object-cover bg-white border border-[#8BB861] shrink-0"
           />
           <div className="leading-tight min-w-0">
@@ -89,7 +89,7 @@ export function Sidebar({
               REC<span className="text-[#F2A922]">x</span>change
             </div>
             <div className="text-[9.5px] uppercase tracking-[0.02em] text-[#B8D49E] font-medium whitespace-nowrap">
-              MRV Điện Sạch · GreenFarm
+              {t('MRV Điện Sạch · GreenFarm', 'Clean Power MRV · GreenFarm')}
             </div>
           </div>
         </button>
@@ -98,13 +98,12 @@ export function Sidebar({
           type="button"
           onClick={onCloseMobile}
           className="lg:hidden p-1.5 text-[#DCE9CE] hover:text-white rounded-[6px] hover:bg-[#316020] cursor-pointer"
-          aria-label="Đóng menu"
+          aria-label={t('Đóng menu', 'Close menu')}
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* 5 mục điều hướng */}
       <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -122,7 +121,7 @@ export function Sidebar({
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <Icon className="w-4 h-4 shrink-0 opacity-90" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{lang === 'en' ? item.labelEn : item.labelVi}</span>
               </span>
               {item.id === 'reconciliation' && flaggedCount > 0 && (
                 <span className="px-1.5 py-0.5 text-[11px] font-semibold bg-[#E59A1A] text-[#1D251A] rounded-[4px] tabular-nums shrink-0">
@@ -137,7 +136,7 @@ export function Sidebar({
                       : 'bg-[#1D3E12] text-[#F2A922] border border-[#4E803A]'
                   }`}
                 >
-                  {!chainValid ? 'LỖI' : rejectedCount}
+                  {!chainValid ? t('LỖI', 'ERR') : rejectedCount}
                 </span>
               )}
             </button>
@@ -145,16 +144,15 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* Khối Tài khoản & Vai trò bị KHÓA theo phiên đăng nhập */}
       <div className="shrink-0 mx-2.5 mb-2.5 rounded-[9px] overflow-hidden border border-[#376A24]/80 bg-[#204514]">
         <div className="px-3.5 py-3 space-y-1.5">
           <div className="flex items-center justify-between gap-1 text-[10.5px] uppercase tracking-[0.06em] text-[#B8D49E] font-semibold">
             <span className="inline-flex items-center gap-1 truncate">
               <Lock className="w-3 h-3 text-[#F2A922] shrink-0" />
-              <span className="truncate">Phiên xác thực</span>
+              <span className="truncate">{t('Phiên xác thực', 'Session')}</span>
             </span>
             <span className="px-1.5 py-0.5 bg-[#17330E] border border-[#457832] rounded-[3px] text-[#F2A922] font-mono shrink-0">
-              {ROLE_META[role].short}
+              {translateRoleShort(role, lang)}
             </span>
           </div>
           <div className="text-[12.5px] font-semibold text-white truncate" title={session.full_name}>
@@ -164,7 +162,7 @@ export function Sidebar({
             {session.email}
           </div>
           <p className="text-[10.5px] leading-snug text-[#9EC082] line-clamp-2">
-            {ROLE_META[role].desc}
+            {translateRoleDesc(role, lang)}
           </p>
         </div>
 
@@ -172,7 +170,7 @@ export function Sidebar({
           <div className="flex items-center justify-between gap-2 text-[#C5DBB0]">
             <span className="flex items-center gap-1.5 truncate">
               <Radio className="w-3.5 h-3.5 text-[#88C74A] shrink-0" />
-              <span className="truncate">Cơ sở dữ liệu</span>
+              <span className="truncate">{t('Cơ sở dữ liệu', 'Database')}</span>
             </span>
             <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] bg-[#29531A] text-white shrink-0">
               {dashboard?.storage_mode === 'local_demo' ? 'Local Demo' : 'Supabase PG'}
@@ -184,7 +182,7 @@ export function Sidebar({
             className="w-full py-1.5 px-2.5 text-[11.5px] font-semibold bg-[#29531A] hover:bg-[#356922] text-[#F2A922] hover:text-white border border-[#457832] rounded-[6px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Đăng xuất</span>
+            <span className="truncate">{t('Đăng xuất', 'Sign out')}</span>
           </button>
         </div>
       </div>
@@ -193,7 +191,6 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop sidebar cố định với độ rộng kéo chỉnh mượt mà */}
       <aside
         style={{ width: `${widthPx}px` }}
         className="no-print hidden lg:block sticky top-0 h-screen shrink-0"
@@ -201,7 +198,6 @@ export function Sidebar({
         {content}
       </aside>
 
-      {/* Mobile / iPad drawer trượt mượt */}
       {mobileOpen && (
         <div className="no-print fixed inset-0 z-50 lg:hidden flex">
           <div
@@ -212,7 +208,6 @@ export function Sidebar({
         </div>
       )}
 
-      {/* Pop-up xác nhận đăng xuất (tránh người dùng bấm nhầm) */}
       {confirmLogoutOpen && (
         <div
           className="no-print fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -237,13 +232,23 @@ export function Sidebar({
                     id="logout-confirm-title"
                     className="text-[15px] font-bold text-[#142211] leading-snug"
                   >
-                    Xác nhận đăng xuất
+                    {t('Xác nhận đăng xuất', 'Confirm sign out')}
                   </h2>
                   <p className="text-[12.5px] text-[#556250] leading-relaxed">
-                    Bạn có chắc chắn muốn đăng xuất khỏi tài khoản{' '}
-                    <strong className="text-[#1D251A]">{session.full_name}</strong> (
-                    <span className="font-mono text-[11.5px] text-[#2A581B]">{session.email}</span>)
-                    và quay về trang chủ không?
+                    {lang === 'en' ? (
+                      <>
+                        Sign out of <strong className="text-[#1D251A]">{session.full_name}</strong>{' '}
+                        (<span className="font-mono text-[11.5px] text-[#2A581B]">{session.email}</span>)
+                        and return to the home page?
+                      </>
+                    ) : (
+                      <>
+                        Bạn có chắc chắn muốn đăng xuất khỏi tài khoản{' '}
+                        <strong className="text-[#1D251A]">{session.full_name}</strong> (
+                        <span className="font-mono text-[11.5px] text-[#2A581B]">{session.email}</span>)
+                        và quay về trang chủ không?
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -254,7 +259,7 @@ export function Sidebar({
                   onClick={() => setConfirmLogoutOpen(false)}
                   className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#F4F7EE] hover:bg-[#E7EFE0] text-[#2A581B] border border-[#CFDABC] rounded-[6px] cursor-pointer transition-colors"
                 >
-                  Hủy, ở lại
+                  {t('Hủy, ở lại', 'Cancel')}
                 </button>
                 <button
                   type="button"
@@ -262,7 +267,7 @@ export function Sidebar({
                   className="px-4 py-2 text-[12.5px] font-semibold bg-[#C8372D] hover:bg-[#A8271E] text-white rounded-[6px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  Đăng xuất
+                  {t('Đăng xuất', 'Sign out')}
                 </button>
               </div>
             </div>

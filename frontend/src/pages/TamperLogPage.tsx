@@ -19,6 +19,7 @@ import {
   formatHourRange,
   formatNum,
 } from '../lib/format';
+import { translatePhysicalNote, translateRejectReason, useI18n } from '../lib/i18n';
 import type { AntiTamper201010Result, DashboardPayload, UserRole } from '../types/recx';
 
 interface TamperLogPageProps {
@@ -34,6 +35,7 @@ export function TamperLogPage({
   onRefresh,
   onNotify,
 }: TamperLogPageProps) {
+  const { lang, t } = useI18n();
   const isAdmin = role === 'quan_tri';
   const canAnchor = ROLE_META[role].canEdit;
   const canRun201010 = role !== 'nha_may';
@@ -56,12 +58,21 @@ export function TamperLogPage({
       onRefresh();
       onNotify(
         res.valid
-          ? `Chuỗi SHA-256 hợp lệ (${res.total_checked}/${res.total_checked} bản ghi).`
-          : `Sai mã băm tại #${res.broken_indices.join(', #')}. Đã khóa xuất hồ sơ.`,
+          ? t(
+              `Chuỗi SHA-256 hợp lệ (${res.total_checked}/${res.total_checked} bản ghi).`,
+              `SHA-256 chain valid (${res.total_checked}/${res.total_checked} records).`
+            )
+          : t(
+              `Sai mã băm tại #${res.broken_indices.join(', #')}. Đã khóa xuất hồ sơ.`,
+              `Hash mismatch at #${res.broken_indices.join(', #')}. Export locked.`
+            ),
         res.valid ? 'ok' : 'err'
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Lỗi kiểm tra chuỗi', 'err');
+      onNotify(
+        err instanceof Error ? err.message : t('Lỗi kiểm tra chuỗi', 'Chain verification failed'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -73,11 +84,19 @@ export function TamperLogPage({
       await api.simulateTamper(6, 25);
       onRefresh();
       onNotify(
-        'Đã sửa thử +25 kWh ở bản ghi #6. Chuỗi SHA-256 báo lỗi và đã khóa xuất hồ sơ.',
+        t(
+          'Đã sửa thử +25 kWh ở bản ghi #6. Chuỗi SHA-256 báo lỗi và đã khóa xuất hồ sơ.',
+          'Simulated +25 kWh edit on record #6. SHA-256 chain flagged and export locked.'
+        ),
         'err'
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Chỉ Quản trị được chạy mô phỏng sửa lén', 'err');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : t('Chỉ Quản trị được chạy mô phỏng sửa lén', 'Admin role required for tamper simulation'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -88,9 +107,17 @@ export function TamperLogPage({
     try {
       await api.restoreTamper();
       onRefresh();
-      onNotify('Đã khôi phục bản ghi #6. Chuỗi SHA-256 hợp lệ trở lại.');
+      onNotify(
+        t(
+          'Đã khôi phục bản ghi #6. Chuỗi SHA-256 hợp lệ trở lại.',
+          'Record #6 restored. SHA-256 chain valid again.'
+        )
+      );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Không thể đặt lại kịch bản', 'err');
+      onNotify(
+        err instanceof Error ? err.message : t('Không thể khôi phục kịch bản', 'Failed to restore'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -101,9 +128,19 @@ export function TamperLogPage({
     try {
       const res = await api.resetDemo();
       onRefresh();
-      onNotify(res.note, res.ok ? 'ok' : 'err');
+      onNotify(
+        res.ok
+          ? t(res.note, 'Database reset to 13 baseline seed records.')
+          : res.note,
+        res.ok ? 'ok' : 'err'
+      );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Không thể reset dữ liệu mẫu trên CSDL', 'err');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : t('Không thể reset dữ liệu mẫu', 'Failed to reset demo data'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -116,10 +153,18 @@ export function TamperLogPage({
       setTest201010(res);
       onRefresh();
       onNotify(
-        `Bài thử 20–10–10 hoàn tất: ${res.tamper_20.passed}/20 sửa lén · ${res.forged_replay_10.passed}/10 giả mạo · ${res.physical_anomaly_10.passed}/10 bất thường.`
+        t(
+          `Bài thử 20–10–10: ${res.tamper_20.passed}/20 sửa lén · ${res.forged_replay_10.passed}/10 giả mạo · ${res.physical_anomaly_10.passed}/10 lỗi vật lý.`,
+          `20–10–10 test: ${res.tamper_20.passed}/20 tampered · ${res.forged_replay_10.passed}/10 forged/replay · ${res.physical_anomaly_10.passed}/10 physical.`
+        )
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Không thể chạy bài thử 20–10–10', 'err');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : t('Không thể chạy bài thử 20–10–10', 'Failed to run 20–10–10 test'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -132,11 +177,14 @@ export function TamperLogPage({
       onRefresh();
       onNotify(
         type === 'hourly_external'
-          ? 'Đã gửi mã băm xác nhận giờ (giờ Việt Nam UTC+7) ra ngoài hệ thống.'
-          : 'Đã gửi email tổng hợp mã băm cuối ngày cho Nhà máy và Đơn vị đăng ký.'
+          ? t('Đã chốt mã băm giờ (UTC+7) ra ngoài hệ thống.', 'External hourly hash anchor dispatched.')
+          : t('Đã gửi email tổng hợp mã băm cuối ngày.', 'Daily hash digest email dispatched.')
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Lỗi gửi mã băm', 'err');
+      onNotify(
+        err instanceof Error ? err.message : t('Lỗi gửi mã băm', 'Failed to dispatch anchor'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -144,7 +192,6 @@ export function TamperLogPage({
 
   return (
     <div className="space-y-5">
-      {/* Thanh kiểm tra toàn vẹn chuỗi */}
       <section
         className={`border rounded-[4px] p-4 sm:p-5 space-y-3 ${
           chain_integrity.valid
@@ -162,11 +209,17 @@ export function TamperLogPage({
             <div className="min-w-0">
               <h2 className="text-[15.5px] sm:text-[16px] font-bold text-[#1D251A]">
                 {chain_integrity.valid
-                  ? `Chuỗi lưu trữ SHA-256 hợp lệ (${chain_integrity.total_checked} bản ghi)`
-                  : `Sai mã băm tại #${chain_integrity.broken_indices.join(', #')} — Khóa xuất hồ sơ`}
+                  ? t(
+                      `Chuỗi lưu trữ SHA-256 hợp lệ (${chain_integrity.total_checked} bản ghi)`,
+                      `SHA-256 ledger chain valid (${chain_integrity.total_checked} records)`
+                    )
+                  : t(
+                      `Sai mã băm tại #${chain_integrity.broken_indices.join(', #')} — Khóa xuất hồ sơ`,
+                      `Hash mismatch at #${chain_integrity.broken_indices.join(', #')} — Export locked`
+                    )}
               </h2>
               <p className="text-[11.5px] sm:text-[12px] text-[#556250] mt-0.5 font-mono break-all">
-                Hash_h = SHA-256(dữ_liệu + Hash_h-1) · Head:{' '}
+                Hash_h = SHA-256({t('dữ_liệu', 'payload')} + Hash_h-1) · Head:{' '}
                 {chain_integrity.head_hash?.slice(0, 24) ?? 'N/A'}…
               </p>
               {!chain_integrity.valid && (
@@ -187,10 +240,9 @@ export function TamperLogPage({
               className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Kiểm tra chuỗi ngay
+              {t('Kiểm tra chuỗi ngay', 'Verify chain now')}
             </button>
 
-            {/* Các công cụ mô phỏng & reset CHỈ hiển thị cho vai trò Quản trị */}
             {isAdmin && !tampered_simulation.active && (
               <button
                 type="button"
@@ -199,7 +251,7 @@ export function TamperLogPage({
                 className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#FDF0EF] hover:bg-[#FADBD8] text-[#A8271E] border border-[#E4A19C] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Wrench className="w-4 h-4" />
-                Thử sửa lén bản ghi #6
+                {t('Thử sửa lén bản ghi #6', 'Simulate tamper #6')}
               </button>
             )}
 
@@ -211,7 +263,7 @@ export function TamperLogPage({
                 className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                Đặt lại kịch bản demo
+                {t('Khôi phục bản ghi #6', 'Restore record #6')}
               </button>
             )}
 
@@ -223,7 +275,7 @@ export function TamperLogPage({
                 className="px-3 py-2 text-[12px] font-medium bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#556250] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Database className="w-3.5 h-3.5" />
-                Reset dữ liệu mẫu (chỉ môi trường demo)
+                {t('Reset dữ liệu mẫu', 'Reset demo data')}
               </button>
             )}
           </div>
@@ -231,12 +283,14 @@ export function TamperLogPage({
 
         {isAdmin && (
           <div className="text-[11.5px] text-[#556250] bg-[#FAFBF5] border border-[#E5ECD9] rounded-[4px] px-3 py-2">
-            Kiểm tra đọc trực tiếp từ Supabase PostgreSQL. Các nút mô phỏng và reset chỉ dành cho tài khoản Quản trị.
+            {t(
+              'Kiểm tra đọc trực tiếp từ Supabase PostgreSQL. Các nút mô phỏng và reset chỉ dành cho tài khoản Quản trị.',
+              'Verification reads directly from Supabase PostgreSQL. Simulation and reset controls are restricted to Admin.'
+            )}
           </div>
         )}
       </section>
 
-      {/* Bài thử chống sửa 20–10–10 (Quản trị, Đơn vị ĐK và Kiểm toán viên) */}
       {canRun201010 && (
         <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
           <div className="px-4 sm:px-5 py-3.5 bg-[#EEF4E4] border-b border-[#CFDABC] flex flex-wrap items-center justify-between gap-3">
@@ -244,10 +298,13 @@ export function TamperLogPage({
               <FlaskConical className="w-4 h-4 text-[#2A581B] shrink-0" />
               <div>
                 <h3 className="text-[14.5px] font-bold text-[#1D251A]">
-                  Bài thử 20 – 10 – 10 (TRL 4)
+                  {t('Bài thử 20 – 10 – 10 (TRL 4)', '20 – 10 – 10 Integrity Test (TRL 4)')}
                 </h3>
                 <p className="text-[11.5px] text-[#556250]">
-                  20 mẫu sửa bản ghi · 10 gói sai chữ ký / phát lại ECDSA · 10 giờ vượt giới hạn vật lý.
+                  {t(
+                    '20 mẫu sửa bản ghi · 10 gói sai chữ ký / phát lại ECDSA · 10 giờ vượt giới hạn vật lý.',
+                    '20 tampered ledger rows · 10 forged/replay ECDSA packets · 10 physical/source violations.'
+                  )}
                 </p>
               </div>
             </div>
@@ -257,7 +314,7 @@ export function TamperLogPage({
               disabled={busy}
               className="px-4 py-2 text-[12.5px] font-semibold bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] rounded-[4px] cursor-pointer"
             >
-              Chạy bài thử 20–10–10
+              {t('Chạy bài thử 20–10–10', 'Run 20–10–10 test')}
             </button>
           </div>
 
@@ -265,10 +322,11 @@ export function TamperLogPage({
             <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="border border-[#B8D496] bg-[#FAFBF5] rounded-[4px] p-4">
                 <div className="text-[11px] uppercase text-[#556250] font-semibold">
-                  1. Sửa lén bản ghi đã lưu
+                  {t('1. Sửa bản ghi đã lưu', '1. Stored record tampering')}
                 </div>
                 <div className="mt-1 text-[24px] font-bold text-[#2A581B] tabular-nums">
-                  {test201010.tamper_20.passed} / {test201010.tamper_20.total} phát hiện
+                  {test201010.tamper_20.passed} / {test201010.tamper_20.total}{' '}
+                  {t('phát hiện', 'detected')}
                 </div>
                 <div className="mt-2 space-y-1 text-[11px] text-[#556250]">
                   {test201010.tamper_20.samples.slice(0, 3).map((s) => (
@@ -281,10 +339,11 @@ export function TamperLogPage({
 
               <div className="border border-[#B8D496] bg-[#FAFBF5] rounded-[4px] p-4">
                 <div className="text-[11px] uppercase text-[#556250] font-semibold">
-                  2. Giả mạo chữ ký &amp; Phát lại (Replay)
+                  {t('2. Sai chữ ký & phát lại (Replay)', '2. Forged signature & replay')}
                 </div>
                 <div className="mt-1 text-[24px] font-bold text-[#2A581B] tabular-nums">
-                  {test201010.forged_replay_10.passed} / {test201010.forged_replay_10.total} từ chối
+                  {test201010.forged_replay_10.passed} / {test201010.forged_replay_10.total}{' '}
+                  {t('từ chối', 'rejected')}
                 </div>
                 <div className="mt-2 space-y-1 text-[11px] text-[#556250]">
                   {test201010.forged_replay_10.samples.slice(0, 3).map((s) => (
@@ -297,10 +356,11 @@ export function TamperLogPage({
 
               <div className="border border-[#B8D496] bg-[#FAFBF5] rounded-[4px] p-4">
                 <div className="text-[11px] uppercase text-[#556250] font-semibold">
-                  3. Lỗi vật lý &amp; lệch nguồn
+                  {t('3. Lỗi vật lý & lệch nguồn', '3. Physical & source anomalies')}
                 </div>
                 <div className="mt-1 text-[24px] font-bold text-[#2A581B] tabular-nums">
-                  {test201010.physical_anomaly_10.passed} / {test201010.physical_anomaly_10.total} gắn cờ
+                  {test201010.physical_anomaly_10.passed} / {test201010.physical_anomaly_10.total}{' '}
+                  {t('gắn cờ', 'flagged')}
                 </div>
                 <div className="mt-2 space-y-1 text-[11px] text-[#556250]">
                   {test201010.physical_anomaly_10.samples.slice(0, 3).map((s) => (
@@ -315,16 +375,15 @@ export function TamperLogPage({
         </section>
       )}
 
-      {/* Chuỗi bản ghi SHA-256 + Bản xác nhận ngoài hệ thống */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <section className="xl:col-span-8 bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden min-w-0">
           <div className="px-4 sm:px-5 py-3 border-b border-[#CFDABC] flex items-center justify-between">
             <h3 className="text-[14.5px] font-bold text-[#1D251A] inline-flex items-center gap-2">
               <Link2 className="w-4 h-4 text-[#2A581B]" />
-              Chuỗi bản ghi chỉ ghi thêm (Append-Only SHA-256)
+              {t('Chuỗi bản ghi SHA-256 (Append-Only)', 'SHA-256 Append-Only Ledger')}
             </h3>
             <span className="font-mono text-[11px] text-[#556250]">
-              {all_chain_records.length} bản ghi
+              {all_chain_records.length} {t('bản ghi', 'records')}
             </span>
           </div>
           <div className="overflow-x-auto max-h-[380px]">
@@ -332,10 +391,10 @@ export function TamperLogPage({
               <thead className="sticky top-0 bg-[#2A581B] text-white text-[11px] uppercase">
                 <tr>
                   <th className="py-2 px-3 text-left">#</th>
-                  <th className="py-2 px-3 text-left">Ngày</th>
-                  <th className="py-2 px-3 text-left">Khung giờ</th>
-                  <th className="py-2 px-3 text-left">Loại</th>
-                  <th className="py-2 px-3 text-right">Tự dùng (kWh)</th>
+                  <th className="py-2 px-3 text-left">{t('Ngày', 'Date')}</th>
+                  <th className="py-2 px-3 text-left">{t('Khung giờ', 'Hour')}</th>
+                  <th className="py-2 px-3 text-left">{t('Loại', 'Type')}</th>
+                  <th className="py-2 px-3 text-right">{t('Tự dùng (kWh)', 'Self-use (kWh)')}</th>
                   <th className="py-2 px-3 text-left">Prev Hash</th>
                   <th className="py-2 px-3 text-left">Record Hash</th>
                 </tr>
@@ -369,13 +428,13 @@ export function TamperLogPage({
                         >
                           {r.record_type === 'dieu_chinh'
                             ? r.adjustment_reason?.startsWith('[Thay thế')
-                              ? `Thay thế (#${r.ref_record_id})`
-                              : `Điều chỉnh (#${r.ref_record_id})`
-                            : 'Bản gốc'}
+                              ? `${t('Thay thế', 'Replaced')} (#${r.ref_record_id})`
+                              : `${t('Điều chỉnh', 'Adjusted')} (#${r.ref_record_id})`
+                            : t('Bản gốc', 'Original')}
                         </span>
                       </td>
                       <td className="py-2 px-3 text-right tabular-nums">
-                        {formatNum(r.tu_dung_kwh, 2)}
+                        {formatNum(r.tu_dung_kwh, 2, lang)}
                       </td>
                       <td className="py-2 px-3 text-[11px] text-[#556250]">
                         {r.prev_hash.slice(0, 12)}…
@@ -394,11 +453,14 @@ export function TamperLogPage({
             <div className="border-b border-[#E5ECD9] pb-2.5 flex items-center justify-between">
               <h3 className="text-[14px] font-bold text-[#1D251A] inline-flex items-center gap-1.5">
                 <Mail className="w-4 h-4 text-[#2A581B]" />
-                Bản xác nhận ngoài hệ thống
+                {t('Bản xác nhận ngoài hệ thống', 'External hash anchors')}
               </h3>
             </div>
             <p className="text-[11.5px] text-[#556250]">
-              Gửi mã băm ra ngoài mỗi giờ và email tổng hợp cuối ngày (giờ Việt Nam UTC+7) cho Nhà máy &amp; Đơn vị đăng ký.
+              {t(
+                'Chốt mã băm theo giờ và gửi email tổng hợp cuối ngày (UTC+7).',
+                'Hourly external hash anchor and end-of-day digest email (UTC+7).'
+              )}
             </p>
             {canAnchor && (
               <div className="flex gap-2">
@@ -408,7 +470,7 @@ export function TamperLogPage({
                   disabled={busy}
                   className="flex-1 py-1.5 px-2 text-[11.5px] font-semibold bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#B8D496] rounded-[4px] cursor-pointer"
                 >
-                  + Gửi hash giờ
+                  {t('+ Gửi hash giờ', '+ Hourly anchor')}
                 </button>
                 <button
                   type="button"
@@ -416,7 +478,7 @@ export function TamperLogPage({
                   disabled={busy}
                   className="flex-1 py-1.5 px-2 text-[11.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
                 >
-                  + Email cuối ngày
+                  {t('+ Email cuối ngày', '+ Daily email')}
                 </button>
               </div>
             )}
@@ -436,7 +498,9 @@ export function TamperLogPage({
                     {a.head_hash.slice(0, 30)}…
                   </div>
                   <div className="text-[10.5px] text-[#556250] mt-1 flex items-center justify-between gap-2">
-                    <span className="truncate">Gửi tới: {a.recipients.join(', ')}</span>
+                    <span className="truncate">
+                      {t('Gửi tới:', 'To:')} {a.recipients.join(', ')}
+                    </span>
                     <span className="font-mono shrink-0">{formatDateTimeVn(a.sent_at)}</span>
                   </div>
                 </div>
@@ -446,25 +510,26 @@ export function TamperLogPage({
         </section>
       </div>
 
-      {/* Nhật ký gói tin IoT thô — Có riêng 2 cột Chữ ký ECDSA & Kiểm tra vật lý */}
       <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
         <div className="px-4 sm:px-5 py-3 border-b border-[#CFDABC] flex items-center justify-between">
           <h3 className="text-[14.5px] font-bold text-[#1D251A] inline-flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-[#C8820E]" />
-            Nhật ký xác minh gói tin IoT (Chữ ký ECDSA P-256 &amp; Cờ vật lý)
+            {t('Nhật ký gói tin IoT (ECDSA P-256 & vật lý)', 'IoT Telemetry Log (ECDSA P-256 & Physics)')}
           </h3>
-          <span className="text-[11.5px] text-[#556250]">{raw_telemetry_logs.length} gói gần nhất</span>
+          <span className="text-[11.5px] text-[#556250]">
+            {raw_telemetry_logs.length} {t('gói gần nhất', 'recent packets')}
+          </span>
         </div>
         <div className="overflow-x-auto max-h-[300px]">
           <table className="w-full text-[12px] border-collapse">
             <thead className="sticky top-0 bg-[#EEF4E4] text-[#1D251A] text-[11px] uppercase border-b border-[#CFDABC]">
               <tr>
-                <th className="py-2 px-3 text-left">Nhận lúc (UTC+7)</th>
-                <th className="py-2 px-3 text-left">Thiết bị / Kênh</th>
+                <th className="py-2 px-3 text-left">{t('Nhận lúc (UTC+7)', 'Received (UTC+7)')}</th>
+                <th className="py-2 px-3 text-left">{t('Thiết bị / Kênh', 'Device / Transport')}</th>
                 <th className="py-2 px-3 text-right">seq</th>
                 <th className="py-2 px-3 text-right">Power (W)</th>
-                <th className="py-2 px-3 text-left">Chữ ký ECDSA</th>
-                <th className="py-2 px-3 text-left">Kiểm tra vật lý</th>
+                <th className="py-2 px-3 text-left">{t('Chữ ký ECDSA', 'ECDSA Signature')}</th>
+                <th className="py-2 px-3 text-left">{t('Kiểm tra vật lý', 'Physical Check')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5ECD9]">
@@ -487,29 +552,31 @@ export function TamperLogPage({
                     </td>
                     <td className="py-2 px-3 text-right font-mono tabular-nums">{log.seq}</td>
                     <td className="py-2 px-3 text-right font-mono tabular-nums">
-                      {formatNum(log.power_w, 1)}
+                      {formatNum(log.power_w, 1, lang)}
                     </td>
                     <td className="py-2 px-3">
                       {log.verification_status === 'accepted' ? (
-                        <span className="text-[#2A581B] font-semibold">✓ ECDSA hợp lệ</span>
+                        <span className="text-[#2A581B] font-semibold">
+                          ✓ {t('ECDSA hợp lệ', 'ECDSA valid')}
+                        </span>
                       ) : (
                         <span className="text-[#A8271E] font-semibold">
-                          ✕ Từ chối: {log.reject_reason}
+                          ✕ {t('Từ chối:', 'Rejected:')} {translateRejectReason(log.reject_reason, lang)}
                         </span>
                       )}
                     </td>
                     <td className="py-2 px-3">
                       {isSkipped ? (
                         <span className="text-[#7D8C75] text-[11.5px]">
-                          — Bỏ qua (gói bị từ chối chữ ký)
+                          — {t('Bỏ qua (sai chữ ký)', 'Skipped (rejected signature)')}
                         </span>
                       ) : isPhysFlagged ? (
                         <span className="inline-block px-2 py-0.5 text-[11px] font-semibold bg-[#FDF0EF] text-[#A8271E] border border-[#E4A19C] rounded-[3px]">
-                          ⚑ {log.physical_check_note || 'Bất thường vật lý'}
+                          ⚑ {translatePhysicalNote(log.physical_check_note, lang)}
                         </span>
                       ) : (
                         <span className="text-[#2A581B] text-[11.5px]">
-                          ✓ {log.physical_check_note || 'Đạt ngưỡng vật lý'}
+                          ✓ {translatePhysicalNote(log.physical_check_note, lang)}
                         </span>
                       )}
                     </td>

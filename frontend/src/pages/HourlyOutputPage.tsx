@@ -25,6 +25,7 @@ import {
   formatTimeShort,
   recordStatusDisplay,
 } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 import type { DashboardPayload, UserRole } from '../types/recx';
 
 interface HourlyOutputPageProps {
@@ -40,6 +41,7 @@ export function HourlyOutputPage({
   onRefresh,
   onNotify,
 }: HourlyOutputPageProps) {
+  const { lang, t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [inverterW, setInverterW] = useState(dashboard.demo_mode.mock_inverter_w);
   const [autoStream, setAutoStream] = useState(false);
@@ -51,14 +53,12 @@ export function HourlyOutputPage({
   const { demo_mode, effective_hourly } = dashboard;
   const latestPoint = demo_mode.points[demo_mode.points.length - 1];
 
-  // Danh sách các ngày có trong sổ cái để lọc rõ ràng (không lẫn 15/01 và 16/01)
   const uniqueDates = Array.from(new Set(effective_hourly.map((r) => formatDateVn(r.bat_dau))));
   const filteredRows =
     selectedDate === 'all'
       ? effective_hourly
       : effective_hourly.filter((r) => formatDateVn(r.bat_dau) === selectedDate);
 
-  // Tự động gửi gói mỗi 5 giây khi bật chế độ chạy tự động Demo Mode
   useEffect(() => {
     if (!autoStream || !canDemoHardware) return;
     const timer = window.setInterval(() => {
@@ -82,11 +82,16 @@ export function HourlyOutputPage({
       onRefresh();
       onNotify(
         nextEnabled
-          ? 'Đã bật Demo Mode (gửi gói mỗi 5 giây).'
-          : 'Đã tắt Demo Mode.'
+          ? t('Đã bật Demo Mode — nhận gói tin mỗi 5 giây.', 'Demo Mode enabled — 5s telemetry stream.')
+          : t('Đã tắt Demo Mode.', 'Demo Mode disabled.')
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Lỗi cấu hình chế độ Demo', 'err');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : t('Lỗi cấu hình Demo Mode', 'Failed to update Demo Mode'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -104,17 +109,34 @@ export function HourlyOutputPage({
       onRefresh();
       const seqNum = outcome?.log?.seq ?? '';
       const labels = {
-        bulb_on_100w: `Gói #${seqNum} · Tải 100W · ECDSA hợp lệ`,
-        bulb_on_200w: `Gói #${seqNum} · Tải 200W · ECDSA hợp lệ`,
-        over_export_flag: `Gói #${seqNum} · Phát lưới > Inverter (gắn cờ vật lý)`,
-        forged_sig: `Gói #${seqNum} · Sai chữ ký ECDSA (đã từ chối)`,
+        bulb_on_100w: t(
+          `Gói #${seqNum} (tải 100W · ECDSA hợp lệ) — điện tự dùng tăng.`,
+          `Packet #${seqNum} (100W load · valid ECDSA) — self-use increased.`
+        ),
+        bulb_on_200w: t(
+          `Gói #${seqNum} (tải 200W · ECDSA hợp lệ) — điện tự dùng tăng theo tải.`,
+          `Packet #${seqNum} (200W load · valid ECDSA) — self-use increased with load.`
+        ),
+        over_export_flag: t(
+          `Gói #${seqNum} (phát lưới > Inverter) — gắn cờ lỗi vật lý.`,
+          `Packet #${seqNum} (export > Inverter) — flagged physical violation.`
+        ),
+        forged_sig: t(
+          `Gói giả #${seqNum} sai chữ ký ECDSA P-256 — đã từ chối và ghi nhật ký.`,
+          `Forged packet #${seqNum} (invalid ECDSA P-256) — rejected and logged.`
+        ),
       };
       onNotify(
         labels[scenario],
         scenario === 'forged_sig' || scenario === 'over_export_flag' ? 'err' : 'ok'
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Không thực hiện được kịch bản', 'err');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : t('Không thực hiện được kịch bản', 'Scenario execution failed'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -122,7 +144,6 @@ export function HourlyOutputPage({
 
   return (
     <div className="space-y-5">
-      {/* Chỉ hiển thị bảng điều khiển Demo phần cứng cho Nhà máy (D1/D2) và Quản trị; ẩn hẳn với Đơn vị ĐK & Kiểm toán viên */}
       {canDemoHardware && (
         <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
           <div className="bg-[#EEF4E4] border-b border-[#CFDABC] px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -130,17 +151,20 @@ export function HourlyOutputPage({
               <Lightbulb className="w-4 h-4 text-[#C8820E] shrink-0" />
               <div>
                 <h2 className="text-[14px] font-bold text-[#1D251A]">
-                  Demo phần cứng thời gian thực (ESP32-S3)
+                  {t('Demo phần cứng thời gian thực (ESP32-S3)', 'Real-time Hardware Demo (ESP32-S3)')}
                 </h2>
                 <p className="text-[11.5px] text-[#556250]">
-                  Chu kỳ 5 giây/gói · Bật tải để xem điện tự dùng thay đổi hoặc mô phỏng lỗi.
+                  {t(
+                    'Chu kỳ 5 giây/gói hoặc chạy thử trực tiếp từng kịch bản tải và tấn công.',
+                    '5-second telemetry cadence or trigger load & tamper scenarios directly.'
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <label className="text-[12px] text-[#556250] flex items-center gap-1.5">
-                Inverter (Điểm A):
+                {t('Inverter (Điểm A):', 'Inverter (Point A):')}
                 <input
                   type="number"
                   min={50}
@@ -165,9 +189,9 @@ export function HourlyOutputPage({
                 <Power className="w-3.5 h-3.5" />
                 {demo_mode.enabled
                   ? autoStream
-                    ? 'Đang phát tự động (5s)'
-                    : 'Đang bật Demo Mode'
-                  : 'Bật Demo Mode (5s)'}
+                    ? t('Đang phát tự động (5s)', 'Streaming (5s)')
+                    : t('Đang bật Demo Mode', 'Demo Mode ON')
+                  : t('Bật Demo Mode (5s)', 'Start Demo Mode (5s)')}
               </button>
             </div>
           </div>
@@ -185,7 +209,7 @@ export function HourlyOutputPage({
                 }`}
               >
                 <Play className="w-3.5 h-3.5" />
-                Bật đèn 100W
+                {t('Bật đèn 100W', '100W Load')}
               </button>
               <button
                 type="button"
@@ -198,7 +222,7 @@ export function HourlyOutputPage({
                 }`}
               >
                 <Zap className="w-3.5 h-3.5 text-[#E59A1A]" />
-                Bật đèn 200W (Tăng tự dùng)
+                {t('Bật đèn 200W (Tăng tự dùng)', '200W Load (Higher self-use)')}
               </button>
               <button
                 type="button"
@@ -207,7 +231,7 @@ export function HourlyOutputPage({
                 className="px-3 py-2 text-[12px] font-semibold bg-[#FEF6E4] hover:bg-[#FCEAC2] text-[#945804] border border-[#E59A1A] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <AlertOctagon className="w-3.5 h-3.5" />
-                Đảo chiều DPDT: Phát lưới &gt; Inverter
+                {t('Đảo chiều DPDT: Phát lưới > Inverter', 'DPDT Reverse: Export > Inverter')}
               </button>
               {isAdmin && (
                 <button
@@ -217,7 +241,7 @@ export function HourlyOutputPage({
                   className="px-3 py-2 text-[12px] font-semibold bg-[#FDF0EF] hover:bg-[#FADBD8] text-[#A8271E] border border-[#E4A19C] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <ShieldX className="w-3.5 h-3.5" />
-                  Gửi gói giả sai chữ ký ECDSA
+                  {t('Gửi gói giả sai chữ ký ECDSA', 'Send Forged ECDSA Packet')}
                 </button>
               )}
             </div>
@@ -225,23 +249,27 @@ export function HourlyOutputPage({
             {latestPoint && (
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-3">
-                  <div className="text-[11px] text-[#556250] uppercase">Inverter (Điểm A)</div>
+                  <div className="text-[11px] text-[#556250] uppercase">
+                    {t('Inverter (Điểm A)', 'Inverter (Point A)')}
+                  </div>
                   <div className="text-[19px] font-bold text-[#1D251A] tabular-nums">
-                    {formatNum(latestPoint.inverter_w, 0)} W
+                    {formatNum(latestPoint.inverter_w, 0, lang)} W
                   </div>
                 </div>
                 <div className="border border-[#CFDABC] bg-[#FAFBF5] rounded-[4px] p-3">
-                  <div className="text-[11px] text-[#556250] uppercase">Phát lên lưới (Điểm B)</div>
+                  <div className="text-[11px] text-[#556250] uppercase">
+                    {t('Phát lên lưới (Điểm B)', 'Grid Export (Point B)')}
+                  </div>
                   <div className="text-[19px] font-bold text-[#C8820E] tabular-nums">
-                    {formatNum(latestPoint.export_w, 0)} W
+                    {formatNum(latestPoint.export_w, 0, lang)} W
                   </div>
                 </div>
                 <div className="border border-[#B8D496] bg-[#EEF4E4] rounded-[4px] p-3">
                   <div className="text-[11px] text-[#2A581B] uppercase font-semibold">
-                    Điện tự dùng (E_tự_dùng)
+                    {t('Điện tự dùng', 'Self-consumption')}
                   </div>
                   <div className="text-[19px] font-bold text-[#2A581B] tabular-nums">
-                    {formatNum(latestPoint.self_consumed_w, 0)} W
+                    {formatNum(latestPoint.self_consumed_w, 0, lang)} W
                   </div>
                 </div>
                 <div
@@ -252,10 +280,12 @@ export function HourlyOutputPage({
                   }`}
                 >
                   <div className="text-[11px] uppercase font-semibold">
-                    Gói #{latestPoint.seq}
+                    {t('Gói', 'Packet')} #{latestPoint.seq}
                   </div>
                   <div className="text-[12.5px] font-bold mt-1">
-                    {latestPoint.flagged ? 'Vượt giới hạn vật lý' : 'Hợp lệ · ECDSA'}
+                    {latestPoint.flagged
+                      ? t('Lỗi vật lý', 'Physical error')
+                      : t('Hợp lệ · ECDSA', 'Valid · ECDSA')}
                   </div>
                 </div>
               </div>
@@ -263,7 +293,9 @@ export function HourlyOutputPage({
 
             {latestPoint?.flagged && (
               <div className="bg-[#FDF0EF] border border-[#E4A19C] border-l-[4px] border-l-[#C8372D] rounded-[4px] px-3.5 py-2.5 text-[12.5px] text-[#A8271E] font-medium">
-                {latestPoint.flag_reason}
+                {lang === 'en'
+                  ? `Grid export (${Math.round(latestPoint.export_w)} W) exceeds Inverter output (${latestPoint.inverter_w} W).`
+                  : latestPoint.flag_reason}
               </div>
             )}
 
@@ -284,7 +316,7 @@ export function HourlyOutputPage({
                     <Area
                       type="stepAfter"
                       dataKey="self_consumed_w"
-                      name="Tự dùng (W)"
+                      name={t('Tự dùng (W)', 'Self-use (W)')}
                       stroke="#2A581B"
                       fill="#B8D496"
                       fillOpacity={0.55}
@@ -293,7 +325,7 @@ export function HourlyOutputPage({
                     <Area
                       type="stepAfter"
                       dataKey="export_w"
-                      name="Phát lưới (W)"
+                      name={t('Phát lưới (W)', 'Export (W)')}
                       stroke="#E59A1A"
                       fill="#FEF6E4"
                       fillOpacity={0.5}
@@ -307,15 +339,17 @@ export function HourlyOutputPage({
         </section>
       )}
 
-      {/* Bảng dữ liệu chuẩn hóa theo giờ — CÓ CỘT NGÀY & BỘ LỌC NGÀY RÕ RÀNG */}
       <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#CFDABC] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-bold text-[#1D251A]">
-              Sản lượng đối chiếu theo giờ
+              {t('Dữ liệu sản lượng theo giờ', 'Hourly generation ledger')}
             </h2>
             <p className="text-[12px] text-[#556250]">
-              UTC+7, mốc tròn 1 giờ · Tự dùng = Tổng phát − Bán lưới
+              {t(
+                'UTC+7 · Mốc tròn giờ · Tự dùng = Tổng phát − Bán lưới',
+                'UTC+7 · Whole-hour slots · Self-use = Generation − Export'
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -326,10 +360,15 @@ export function HourlyOutputPage({
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] rounded-[4px] text-[12px] font-medium text-[#1D251A]"
               >
-                <option value="all">Tất cả ngày ({effective_hourly.length} giờ)</option>
+                <option value="all">
+                  {t(
+                    `Tất cả ngày (${effective_hourly.length} giờ)`,
+                    `All dates (${effective_hourly.length}h)`
+                  )}
+                </option>
                 {uniqueDates.map((d) => (
                   <option key={d} value={d}>
-                    Ngày {d}
+                    {t('Ngày', 'Date')} {d}
                   </option>
                 ))}
               </select>
@@ -341,23 +380,23 @@ export function HourlyOutputPage({
           <table className="w-full text-[12.5px] border-collapse">
             <thead>
               <tr className="bg-[#2A581B] text-white text-left text-[11px] uppercase tracking-[0.03em]">
-                <th className="py-2.5 px-3 font-semibold">Mã hệ</th>
-                <th className="py-2.5 px-3 font-semibold">Ngày</th>
-                <th className="py-2.5 px-3 font-semibold">Khung giờ (UTC+7)</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Tổng phát (kWh)</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Bán lưới EVN</th>
-                <th className="py-2.5 px-3 font-semibold text-right">IoT kiểm tra</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Lệch (%)</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Tự dùng (kWh)</th>
-                <th className="py-2.5 px-3 font-semibold text-right">Mua lưới</th>
-                <th className="py-2.5 px-3 font-semibold">Nguồn</th>
-                <th className="py-2.5 px-3 font-semibold">Mức</th>
-                <th className="py-2.5 px-3 font-semibold">Trạng thái</th>
+                <th className="py-2.5 px-3 font-semibold">{t('Mã hệ', 'Site')}</th>
+                <th className="py-2.5 px-3 font-semibold">{t('Ngày', 'Date')}</th>
+                <th className="py-2.5 px-3 font-semibold">{t('Khung giờ (UTC+7)', 'Hour (UTC+7)')}</th>
+                <th className="py-2.5 px-3 font-semibold text-right">{t('Tổng phát (kWh)', 'Gen (kWh)')}</th>
+                <th className="py-2.5 px-3 font-semibold text-right">{t('Bán lưới EVN', 'EVN Export')}</th>
+                <th className="py-2.5 px-3 font-semibold text-right">{t('IoT kiểm tra', 'IoT Check')}</th>
+                <th className="py-2.5 px-3 font-semibold text-right">{t('Lệch (%)', 'Diff (%)')}</th>
+                <th className="py-2.5 px-3 font-semibold text-right">{t('Tự dùng (kWh)', 'Self-use (kWh)')}</th>
+                <th className="py-2.5 px-3 font-semibold text-right">{t('Mua lưới', 'Import')}</th>
+                <th className="py-2.5 px-3 font-semibold">{t('Nguồn', 'Sources')}</th>
+                <th className="py-2.5 px-3 font-semibold">{t('Mức', 'Gran.')}</th>
+                <th className="py-2.5 px-3 font-semibold">{t('Trạng thái', 'Status')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5ECD9]">
               {filteredRows.map((r) => {
-                const st = recordStatusDisplay(r);
+                const st = recordStatusDisplay(r, lang);
                 const isFlagged = r.trang_thai !== 'dat' && r.trang_thai !== 'da_giai_trinh';
                 return (
                   <tr
@@ -374,18 +413,20 @@ export function HourlyOutputPage({
                       {formatHourRange(r.bat_dau, r.ket_thuc)}
                       {r.record_type === 'dieu_chinh' && (
                         <span className="ml-1.5 text-[10px] px-1 py-0.5 bg-[#E3F1E8] text-[#1E5631] border border-[#9EC8AE] rounded-[2px]">
-                          {r.adjustment_reason?.startsWith('[Thay thế') ? 'THAY THẾ' : 'ĐIỀU CHỈNH'}
+                          {r.adjustment_reason?.startsWith('[Thay thế')
+                            ? t('THAY THẾ', 'REPLACED')
+                            : t('ĐIỀU CHỈNH', 'ADJUSTED')}
                         </span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums font-medium">
-                      {formatNum(r.tong_phat_kwh, 1)}
+                      {formatNum(r.tong_phat_kwh, 1, lang)}
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums">
-                      {formatNum(r.ban_luoi_kwh, 1)}
+                      {formatNum(r.ban_luoi_kwh, 1, lang)}
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums">
-                      {formatNum(r.giam_sat_ban_luoi_kwh, 1)}
+                      {formatNum(r.giam_sat_ban_luoi_kwh, 1, lang)}
                     </td>
                     <td
                       className={`py-2.5 px-3 text-right tabular-nums font-mono font-semibold ${
@@ -394,19 +435,19 @@ export function HourlyOutputPage({
                           : 'text-[#556250]'
                       }`}
                     >
-                      {r.lech_nguon_pct !== null ? `${formatNum(r.lech_nguon_pct, 1)}%` : '—'}
+                      {r.lech_nguon_pct !== null ? `${formatNum(r.lech_nguon_pct, 1, lang)}%` : '—'}
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums font-bold text-[#2A581B]">
-                      {formatNum(r.tu_dung_kwh, 1)}
+                      {formatNum(r.tu_dung_kwh, 1, lang)}
                     </td>
                     <td className="py-2.5 px-3 text-right tabular-nums text-[#556250]">
-                      {formatNum(r.mua_luoi_kwh, 1)}
+                      {formatNum(r.mua_luoi_kwh, 1, lang)}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-[11px] text-[#556250] whitespace-nowrap">
                       {r.nguon_tong_phat} / {r.nguon_ban_luoi}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-[11px] uppercase whitespace-nowrap">
-                      {r.muc_du_lieu === 'gio' ? 'Giờ' : 'Tháng'}
+                      {r.muc_du_lieu === 'gio' ? t('Giờ', 'Hour') : t('Tháng', 'Month')}
                     </td>
                     <td className="py-2.5 px-3">
                       <span

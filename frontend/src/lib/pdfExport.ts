@@ -6,6 +6,17 @@ import {
   formatNum,
   recordStatusDisplay,
 } from './format';
+import {
+  buildLocalizedStatement,
+  translateBlockReason,
+  translateChecklistItem,
+  translateDataLevel,
+  translateDoubleCountNote,
+  translateGate,
+  translateSiteName,
+  translateVerificationLevel,
+  type Lang,
+} from './i18n';
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -16,24 +27,28 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-export function openPrintableDossierPdf(dossier: DossierReport) {
+export function openPrintableDossierPdf(dossier: DossierReport, lang: Lang = 'vi') {
+  const isEn = lang === 'en';
   if (dossier.export_blocked || !dossier.integrity.chain_valid) {
-    alert(
-      dossier.block_reason ||
-        'KHÔNG THỂ XUẤT PDF: Hồ sơ chưa đạt đủ 4 điều kiện cổng kiểm tra. Vui lòng kiểm tra mục Nhật ký chống sửa hoặc Đối chiếu nguồn.'
-    );
+    alert(translateBlockReason(dossier.block_reason, lang));
     return;
   }
 
   const win = window.open('', '_blank', 'width=1060,height=860');
   if (!win) {
-    alert('Trình duyệt đang chặn cửa sổ bật lên (pop-up). Vui lòng cho phép pop-up hoặc dùng nút "Xem bản in PDF".');
+    alert(
+      isEn
+        ? 'Browser blocked the print pop-up. Please allow pop-ups or use "Preview PDF".'
+        : 'Trình duyệt đang chặn cửa sổ bật lên (pop-up). Vui lòng cho phép pop-up hoặc dùng "Xem bản in PDF".'
+    );
     return;
   }
 
   const auditUrl = dossier.integrity.audit_link_token
     ? `${window.location.origin}/audit/${dossier.integrity.audit_link_token}`
-    : 'Chưa tạo đường dẫn chỉ đọc';
+    : isEn
+      ? 'No read-only link created'
+      : 'Chưa tạo đường dẫn chỉ đọc';
 
   const generatedVn = formatDateTimeVn(dossier.generated_at);
   const officialRetiredMwh = dossier.scope2.irec_la_gia_dinh_tinh_thu
@@ -46,60 +61,78 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
       : dossier.scope2.market_based_tco2);
 
   const gatesHtml = dossier.readiness_gates
-    .map(
-      (g) => `
+    .map((g) => {
+      const tg = translateGate(g, lang);
+      return `
       <tr>
-        <td><strong>${g.passed ? '✓ ĐẠT' : '✕ CHƯA ĐẠT'}</strong></td>
-        <td>${escapeHtml(g.label)}</td>
-        <td>${escapeHtml(g.detail)}</td>
-      </tr>`
-    )
+        <td><strong>${g.passed ? (isEn ? '✓ PASS' : '✓ ĐẠT') : isEn ? '✕ FAIL' : '✕ CHƯA ĐẠT'}</strong></td>
+        <td>${escapeHtml(tg.label)}</td>
+        <td>${escapeHtml(tg.detail)}</td>
+      </tr>`;
+    })
     .join('');
 
   const rowsHtml = dossier.hourly_records
     .map((r) => {
       const included = r.trang_thai === 'dat' || r.trang_thai === 'da_giai_trinh';
-      const st = recordStatusDisplay(r);
+      const st = recordStatusDisplay(r, lang);
       return `
       <tr class="${included ? '' : 'excluded'}">
         <td>${escapeHtml(formatDateVn(r.bat_dau))}</td>
         <td>${escapeHtml(formatHourRange(r.bat_dau, r.ket_thuc))}</td>
-        <td class="num">${escapeHtml(formatNum(r.tong_phat_kwh, 1))}</td>
-        <td class="num">${escapeHtml(formatNum(r.ban_luoi_kwh, 1))}</td>
-        <td class="num">${escapeHtml(formatNum(r.giam_sat_ban_luoi_kwh, 1))}</td>
-        <td class="num bold">${escapeHtml(formatNum(r.tu_dung_kwh, 1))}</td>
-        <td class="num">${escapeHtml(formatNum(r.mua_luoi_kwh, 1))}</td>
+        <td class="num">${escapeHtml(formatNum(r.tong_phat_kwh, 1, lang))}</td>
+        <td class="num">${escapeHtml(formatNum(r.ban_luoi_kwh, 1, lang))}</td>
+        <td class="num">${escapeHtml(formatNum(r.giam_sat_ban_luoi_kwh, 1, lang))}</td>
+        <td class="num bold">${escapeHtml(formatNum(r.tu_dung_kwh, 1, lang))}</td>
+        <td class="num">${escapeHtml(formatNum(r.mua_luoi_kwh, 1, lang))}</td>
         <td>${escapeHtml(st.label)}</td>
-        <td><strong>${included ? 'Đưa vào hồ sơ' : 'Loại trừ'}</strong></td>
+        <td><strong>${included ? (isEn ? 'Included' : 'Tính vào') : isEn ? 'Excluded' : 'Loại trừ'}</strong></td>
         <td class="mono">${escapeHtml(r.record_hash.slice(0, 12))}…</td>
       </tr>`;
     })
     .join('');
 
   const checklistHtml = dossier.irec_checklist
-    .map(
-      (c) => `
+    .map((c) => {
+      const tc = translateChecklistItem(c, lang);
+      return `
       <tr>
         <td class="num">${escapeHtml(c.stt)}</td>
-        <td><strong>${escapeHtml(c.giay_to)}</strong></td>
-        <td>${escapeHtml(c.chu_ky)}</td>
-        <td>${escapeHtml(c.chi_tiet)}</td>
-      </tr>`
-    )
+        <td><strong>${escapeHtml(tc.giay_to)}</strong></td>
+        <td>${escapeHtml(tc.chu_ky)}</td>
+        <td>${escapeHtml(tc.chi_tiet)}</td>
+      </tr>`;
+    })
     .join('');
 
   const irecOfficialNote =
     officialRetiredMwh > 0
-      ? `Đã khấu trừ ${formatNum(officialRetiredMwh, 3)} MWh I-REC (Mã chứng chỉ: ${dossier.scope2.irec_ma_chung_chi} · Chứng từ: ${dossier.scope2.irec_chung_minh})`
+      ? isEn
+        ? `Deducted ${formatNum(officialRetiredMwh, 3, lang)} MWh retired I-REC (Cert: ${dossier.scope2.irec_ma_chung_chi} · Proof: ${dossier.scope2.irec_chung_minh})`
+        : `Đã khấu trừ ${formatNum(officialRetiredMwh, 3, lang)} MWh I-REC (Mã chứng chỉ: ${dossier.scope2.irec_ma_chung_chi} · Chứng từ: ${dossier.scope2.irec_chung_minh})`
       : dossier.scope2.irec_la_gia_dinh_tinh_thu
-        ? 'Không đưa giả định I-REC chưa có chứng từ vào bản in chính thức (giữ bằng số Theo vị trí)'
-        : 'Chưa áp dụng chứng chỉ I-REC đã hủy cho phần điện mua lưới';
+        ? isEn
+          ? 'Unverified I-REC estimate excluded from official report (matches location-based)'
+          : 'Không đưa giả định I-REC chưa có chứng từ vào bản in chính thức (giữ bằng số Theo vị trí)'
+        : isEn
+          ? 'No retired I-REC applied to grid purchases'
+          : 'Chưa áp dụng chứng chỉ I-REC đã hủy cho phần điện mua lưới';
+
+  const manualInfo =
+    dossier.on_site_renewable.so_gio_nhap_tay > 0
+      ? isEn
+        ? ` · Manual replacement (unsigned): ${formatNum(dossier.on_site_renewable.tu_dung_nhap_tay_kwh, 1, lang)} kWh (${dossier.on_site_renewable.so_gio_nhap_tay}h · ${formatNum(dossier.on_site_renewable.ty_le_nhap_tay_pct ?? 0, 1, lang)}%)${dossier.on_site_renewable.canh_bao_ty_le_nhap_tay ? ' [MANUAL RATIO >= 10%]' : ''}`
+        : ` · Nhập tay thay thế (không chữ ký TB): ${formatNum(dossier.on_site_renewable.tu_dung_nhap_tay_kwh, 1, lang)} kWh (${dossier.on_site_renewable.so_gio_nhap_tay} giờ · ${formatNum(dossier.on_site_renewable.ty_le_nhap_tay_pct ?? 0, 1, lang)}%)${dossier.on_site_renewable.canh_bao_ty_le_nhap_tay ? ' [TỶ LỆ NHẬP TAY ≥ 10%]' : ''}`
+      : '';
+
+  const siteName = translateSiteName(dossier.site.ten_nha_may, lang);
+  const statement = buildLocalizedStatement(dossier, lang);
 
   win.document.write(`<!doctype html>
-<html lang="vi">
+<html lang="${lang}">
 <head>
   <meta charset="utf-8" />
-  <title>Hồ sơ Điện sạch RECxchange — ${escapeHtml(dossier.site.ma_he)}</title>
+  <title>${escapeHtml(isEn ? 'RECxchange Clean Electricity Dossier' : 'Hồ sơ Điện sạch RECxchange')} — ${escapeHtml(dossier.site.ma_he)}</title>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; }
@@ -130,79 +163,79 @@ export function openPrintableDossierPdf(dossier: DossierReport) {
 </head>
 <body>
   <div style="text-align:right;margin-bottom:8px;" class="print-btn">
-    <button onclick="window.print()" style="background:#2A581B;color:#fff;border:none;padding:8px 16px;font-family:Lexend,sans-serif;font-weight:600;cursor:pointer;border-radius:4px;">In / Lưu file PDF</button>
+    <button onclick="window.print()" style="background:#2A581B;color:#fff;border:none;padding:8px 16px;font-family:Lexend,sans-serif;font-weight:600;cursor:pointer;border-radius:4px;">${isEn ? 'Print / Save PDF' : 'In / Lưu file PDF'}</button>
   </div>
   <div class="top">
     <div class="brand">
       <img src="${window.location.origin}/greenfarm-logo.jpg" alt="GreenFarm" />
       <div>
         <h1>REC<span>x</span>change</h1>
-        <div class="sub">HỒ SƠ BẰNG CHỨNG ĐIỆN SẠCH TỰ DÙNG — KHÔNG PHẢI CHỨNG CHỈ I-REC</div>
+        <div class="sub">${isEn ? 'CLEAN ELECTRICITY EVIDENCE DOSSIER — NOT AN I-REC CERTIFICATE' : 'HỒ SƠ BẰNG CHỨNG ĐIỆN SẠCH TỰ DÙNG — KHÔNG PHẢI CHỨNG CHỈ I-REC'}</div>
       </div>
     </div>
     <div style="text-align:right;">
-      <div><strong>${escapeHtml(dossier.site.ten_nha_may)}</strong> · ${escapeHtml(formatNum(dossier.site.cong_suat_kwp, 0))} kWp · Kỳ ${escapeHtml(dossier.selected_period_label)}</div>
-      <div class="sub">Mã hệ: ${escapeHtml(dossier.site.ma_he)} | Công tơ EVN: ${escapeHtml(dossier.site.so_hieu_cong_to)} | Biên bản EVN: ${escapeHtml(dossier.monthly_bill.so_bien_ban_evn || '—')}</div>
-      <div class="sub">Thời điểm xuất: ${escapeHtml(generatedVn)} (UTC+7)</div>
+      <div><strong>${escapeHtml(siteName)}</strong> · ${escapeHtml(formatNum(dossier.site.cong_suat_kwp, 0, lang))} kWp · ${isEn ? 'Period' : 'Kỳ'} ${escapeHtml(dossier.selected_period_label)}</div>
+      <div class="sub">${isEn ? 'Site ID' : 'Mã hệ'}: ${escapeHtml(dossier.site.ma_he)} | ${isEn ? 'EVN Meter' : 'Công tơ EVN'}: ${escapeHtml(dossier.site.so_hieu_cong_to)} | ${isEn ? 'EVN Bill' : 'Biên bản EVN'}: ${escapeHtml(dossier.monthly_bill.so_bien_ban_evn || '—')}</div>
+      <div class="sub">${isEn ? 'Generated' : 'Thời điểm xuất'}: ${escapeHtml(generatedVn)} (UTC+7)</div>
     </div>
   </div>
 
   <div class="disclosure">
-    <div><strong>Mức dữ liệu:</strong> ${escapeHtml(dossier.metadata_disclosure.muc_du_lieu)}</div>
-    <div><strong>Mức xác minh:</strong> ${escapeHtml(dossier.metadata_disclosure.muc_xac_minh)}</div>
-    <div><strong>Nguyên tắc chống tính hai lần:</strong> ${escapeHtml(dossier.metadata_disclosure.nguyen_tac_chong_tinh_hai_lan)}</div>
+    <div><strong>${isEn ? 'Data granularity:' : 'Mức dữ liệu:'}</strong> ${escapeHtml(translateDataLevel(dossier.metadata_disclosure.muc_du_lieu, lang))}</div>
+    <div><strong>${isEn ? 'Verification:' : 'Xác minh:'}</strong> ${escapeHtml(translateVerificationLevel(dossier.metadata_disclosure.muc_xac_minh, lang))}</div>
+    <div><strong>${isEn ? 'Double-counting control:' : 'Chống tính hai lần:'}</strong> ${escapeHtml(translateDoubleCountNote(dossier.metadata_disclosure.nguyen_tac_chong_tinh_hai_lan, lang))}</div>
   </div>
 
   <div class="grid">
-    <div class="kpi"><div class="lbl">Tự dùng đủ điều kiện (ngoài Scope 2)</div><div class="val">${escapeHtml(formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1))} kWh</div></div>
-    <div class="kpi"><div class="lbl">Điện mua lưới (tính Scope 2)</div><div class="val">${escapeHtml(formatNum(dossier.scope2.dien_mua_luoi_kwh, 1))} kWh</div></div>
-    <div class="kpi"><div class="lbl">Scope 2 · Theo vị trí</div><div class="val">${escapeHtml(formatNum(dossier.scope2.location_based_tco2, 3))} tCO₂</div></div>
-    <div class="kpi"><div class="lbl">Scope 2 · Theo thị trường (Chính thức)</div><div class="val">${escapeHtml(formatNum(officialMarketTco2, 3))} tCO₂</div></div>
+    <div class="kpi"><div class="lbl">${isEn ? 'Eligible self-use (excl. Scope 2)' : 'Tự dùng đủ điều kiện (ngoài Scope 2)'}</div><div class="val">${escapeHtml(formatNum(dossier.on_site_renewable.tu_dung_hop_le_kwh, 1, lang))} kWh</div></div>
+    <div class="kpi"><div class="lbl">${isEn ? 'Grid purchased (Scope 2)' : 'Điện mua lưới (Scope 2)'}</div><div class="val">${escapeHtml(formatNum(dossier.scope2.dien_mua_luoi_kwh, 1, lang))} kWh</div></div>
+    <div class="kpi"><div class="lbl">${isEn ? 'Scope 2 · Location-based' : 'Scope 2 · Theo vị trí'}</div><div class="val">${escapeHtml(formatNum(dossier.scope2.location_based_tco2, 3, lang))} tCO₂</div></div>
+    <div class="kpi"><div class="lbl">${isEn ? 'Scope 2 · Market-based (Official)' : 'Scope 2 · Theo thị trường (Chính thức)'}</div><div class="val">${escapeHtml(formatNum(officialMarketTco2, 3, lang))} tCO₂</div></div>
   </div>
 
-  <h2>1. Kết quả Cổng kiểm tra 4 điều kiện (Đạt 4/4)</h2>
+  <h2>${isEn ? '1. 4-Gate Readiness Checks (4/4 Passed)' : '1. Cổng kiểm tra 4 điều kiện (4/4 đạt)'}</h2>
   <table>
-    <thead><tr><th style="width:90px;">Kết quả</th><th>Điều kiện kiểm tra</th><th>Chi tiết đối chiếu</th></tr></thead>
+    <thead><tr><th style="width:90px;">${isEn ? 'Result' : 'Kết quả'}</th><th>${isEn ? 'Check' : 'Điều kiện'}</th><th>${isEn ? 'Detail' : 'Chi tiết'}</th></tr></thead>
     <tbody>${gatesHtml}</tbody>
   </table>
 
-  <h2>2. Báo cáo Scope 2 (GHG Protocol — Chỉ tính trên điện mua lưới, hệ số ${escapeHtml(formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3))} tCO₂/MWh)</h2>
+  <h2>${isEn ? `2. Scope 2 Report (GHG Protocol — Grid power only, factor ${escapeHtml(formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3, lang))} tCO₂/MWh)` : `2. Báo cáo Scope 2 (GHG Protocol — Chỉ tính trên điện mua lưới, hệ số ${escapeHtml(formatNum(dossier.scope2.he_so_phat_thai_luoi_tco2_mwh, 3, lang))} tCO₂/MWh)`}</h2>
   <table>
-    <thead><tr><th>Hạng mục</th><th class="num">Sản lượng (MWh)</th><th class="num">Phát thải (tCO₂)</th><th>Ghi chú chuẩn GHG Protocol</th></tr></thead>
+    <thead><tr><th>${isEn ? 'Category' : 'Hạng mục'}</th><th class="num">${isEn ? 'Energy (MWh)' : 'Sản lượng (MWh)'}</th><th class="num">${isEn ? 'Emissions (tCO₂)' : 'Phát thải (tCO₂)'}</th><th>${isEn ? 'Notes' : 'Ghi chú'}</th></tr></thead>
     <tbody>
-      <tr><td>Scope 2 · Theo vị trí (Location-based)</td><td class="num">${escapeHtml(formatNum(dossier.scope2.dien_mua_luoi_mwh, 3))}</td><td class="num bold">${escapeHtml(formatNum(dossier.scope2.location_based_tco2, 3))}</td><td>Tính trên toàn bộ điện mua từ lưới quốc gia</td></tr>
-      <tr><td>Scope 2 · Theo thị trường (Market-based chính thức)</td><td class="num">${escapeHtml(formatNum(Math.max(0, dossier.scope2.dien_mua_luoi_mwh - officialRetiredMwh), 3))}</td><td class="num bold">${escapeHtml(formatNum(officialMarketTco2, 3))}</td><td>${escapeHtml(irecOfficialNote)}</td></tr>
-      <tr><td><strong>Trình bày riêng:</strong> Điện mặt trời tự dùng tại chỗ</td><td class="num">${escapeHtml(formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3))}</td><td class="num bold">0</td><td>Tự động/ký số: ${escapeHtml(formatNum(dossier.on_site_renewable.tu_dung_tu_thiet_bi_kwh, 1))} kWh${dossier.on_site_renewable.so_gio_nhap_tay > 0 ? ` · Nhập tay thay thế (không chữ ký TB): ${escapeHtml(formatNum(dossier.on_site_renewable.tu_dung_nhap_tay_kwh, 1))} kWh (${escapeHtml(dossier.on_site_renewable.so_gio_nhap_tay)} giờ · ${escapeHtml(formatNum(dossier.on_site_renewable.ty_le_nhap_tay_pct ?? 0, 1))}%)${dossier.on_site_renewable.canh_bao_ty_le_nhap_tay ? ' [CẢNH BÁO TỶ LỆ NHẬP TAY ≥ 10%]' : ''}` : ''} · Tham chiếu tránh phát thải lưới: ${escapeHtml(formatNum(dossier.on_site_renewable.tham_chieu_phat_thai_luoi_tranh_duoc_tco2, 3))} tCO₂</td></tr>
+      <tr><td>${isEn ? 'Scope 2 · Location-based' : 'Scope 2 · Theo vị trí'}</td><td class="num">${escapeHtml(formatNum(dossier.scope2.dien_mua_luoi_mwh, 3, lang))}</td><td class="num bold">${escapeHtml(formatNum(dossier.scope2.location_based_tco2, 3, lang))}</td><td>${isEn ? 'Applied to all grid-purchased electricity' : 'Tính trên toàn bộ điện mua lưới'}</td></tr>
+      <tr><td>${isEn ? 'Scope 2 · Market-based (Official)' : 'Scope 2 · Theo thị trường (Chính thức)'}</td><td class="num">${escapeHtml(formatNum(Math.max(0, dossier.scope2.dien_mua_luoi_mwh - officialRetiredMwh), 3, lang))}</td><td class="num bold">${escapeHtml(formatNum(officialMarketTco2, 3, lang))}</td><td>${escapeHtml(irecOfficialNote)}</td></tr>
+      <tr><td><strong>${isEn ? 'Reported separately:' : 'Trình bày riêng:'}</strong> ${isEn ? 'On-site solar self-consumption' : 'Điện mặt trời tự dùng tại chỗ'}</td><td class="num">${escapeHtml(formatNum(dossier.on_site_renewable.tu_dung_hop_le_mwh, 3, lang))}</td><td class="num bold">0</td><td>${isEn ? 'Automated:' : 'Tự động:'} ${escapeHtml(formatNum(dossier.on_site_renewable.tu_dung_tu_thiet_bi_kwh, 1, lang))} kWh${escapeHtml(manualInfo)} · ${isEn ? 'Reference avoided grid emissions:' : 'Tham chiếu tránh phát thải lưới:'} ${escapeHtml(formatNum(dossier.on_site_renewable.tham_chieu_phat_thai_luoi_tranh_duoc_tco2, 3, lang))} tCO₂</td></tr>
     </tbody>
   </table>
 
   <div class="quote">
-    <strong>Mẫu tuyên bố phù hợp:</strong><br/>
-    "${escapeHtml(dossier.metadata_disclosure.tuyen_bo_de_xuat)}"
+    <strong>${isEn ? 'Suggested disclosure statement:' : 'Mẫu tuyên bố số liệu:'}</strong><br/>
+    "${escapeHtml(statement)}"
   </div>
 
-  <h2>3. Danh mục 6 giấy tờ Hồ sơ I-REC chuẩn hóa</h2>
+  <h2>${isEn ? '3. I-REC Documentation Checklist (6 Files)' : '3. Danh mục 6 giấy tờ hồ sơ I-REC'}</h2>
   <table>
-    <thead><tr><th class="num">#</th><th>Giấy tờ theo yêu cầu I-REC</th><th>Chu kỳ</th><th>Thông tin RECxchange điền sẵn</th></tr></thead>
+    <thead><tr><th class="num">#</th><th>${isEn ? 'Document' : 'Giấy tờ'}</th><th>${isEn ? 'Cycle' : 'Chu kỳ'}</th><th>${isEn ? 'Prepared details' : 'Thông tin điền sẵn'}</th></tr></thead>
     <tbody>${checklistHtml}</tbody>
   </table>
 
-  <h2>4. Bảng sản lượng đối chiếu theo giờ (Ghi rõ trạng thái đưa vào hồ sơ / loại trừ)</h2>
+  <h2>${isEn ? '4. Hourly Reconciled Output Table' : '4. Bảng sản lượng đối chiếu theo giờ'}</h2>
   <table>
     <thead>
       <tr>
-        <th>Ngày</th><th>Khung giờ</th><th class="num">Tổng phát</th><th class="num">Bán lưới EVN</th>
-        <th class="num">IoT kiểm tra</th><th class="num">Tự dùng (kWh)</th><th class="num">Mua lưới</th>
-        <th>Trạng thái</th><th>Hồ sơ</th><th>SHA-256</th>
+        <th>${isEn ? 'Date' : 'Ngày'}</th><th>${isEn ? 'Hour' : 'Khung giờ'}</th><th class="num">${isEn ? 'Gen' : 'Tổng phát'}</th><th class="num">${isEn ? 'EVN Export' : 'Bán lưới EVN'}</th>
+        <th class="num">${isEn ? 'IoT Check' : 'IoT kiểm tra'}</th><th class="num">${isEn ? 'Self-use (kWh)' : 'Tự dùng (kWh)'}</th><th class="num">${isEn ? 'Grid Import' : 'Mua lưới'}</th>
+        <th>${isEn ? 'Status' : 'Trạng thái'}</th><th>${isEn ? 'Dossier' : 'Hồ sơ'}</th><th>SHA-256</th>
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>
   </table>
 
   <div class="meta-box">
-    <div><strong>Chuỗi SHA-256:</strong> Hợp lệ (${escapeHtml(dossier.integrity.total_chain_records)} bản ghi) · <strong>Thời điểm xuất:</strong> ${escapeHtml(generatedVn)} (UTC+7)</div>
-    <div><strong>Mã băm đầu chuỗi (Head Hash):</strong> <span class="mono">${escapeHtml(dossier.integrity.head_hash ?? 'N/A')}</span></div>
-    <div><strong>Đường dẫn kiểm toán chỉ đọc:</strong> <span class="mono">${escapeHtml(auditUrl)}</span></div>
+    <div><strong>${isEn ? 'SHA-256 Hash Chain:' : 'Chuỗi SHA-256:'}</strong> ${isEn ? 'VALID' : 'HỢP LỆ'} (${escapeHtml(dossier.integrity.total_chain_records)} ${isEn ? 'records' : 'bản ghi'}) · <strong>${isEn ? 'Generated:' : 'Xuất lúc:'}</strong> ${escapeHtml(generatedVn)} (UTC+7)</div>
+    <div><strong>Head Hash:</strong> <span class="mono">${escapeHtml(dossier.integrity.head_hash ?? 'N/A')}</span></div>
+    <div><strong>${isEn ? 'Read-only Audit Link:' : 'Đường dẫn kiểm toán chỉ đọc:'}</strong> <span class="mono">${escapeHtml(auditUrl)}</span></div>
   </div>
 </body>
 </html>`);

@@ -1,6 +1,7 @@
 import { Download, Lock, Menu, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { ROLE_META } from '../lib/format';
+import { translateBlockReason, translateRoleShort, translateSiteName, useI18n } from '../lib/i18n';
 import type { DashboardPayload, UserRole } from '../types/recx';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface HeaderBarProps {
   dashboard: DashboardPayload;
@@ -21,6 +22,7 @@ export function HeaderBar({
   onOpenMobileMenu,
   loading,
 }: HeaderBarProps) {
+  const { lang, t } = useI18n();
   const { site, chain_integrity, demo_mode } = dashboard;
   const exportBlocked = dashboard.export_blocked || !chain_integrity.valid;
   const passedGates = (dashboard.readiness_gates || []).filter((g) => g.passed).length;
@@ -33,7 +35,7 @@ export function HeaderBar({
           type="button"
           onClick={onOpenMobileMenu}
           className="lg:hidden mt-0.5 p-2 bg-[#EEF4E4] hover:bg-[#DFECCB] text-[#2A581B] border border-[#CFDABC] rounded-[4px] cursor-pointer shrink-0"
-          aria-label="Mở menu điều hướng"
+          aria-label={t('Mở menu điều hướng', 'Open navigation menu')}
         >
           <Menu className="w-4 h-4" />
         </button>
@@ -41,14 +43,17 @@ export function HeaderBar({
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-[16px] sm:text-[18.5px] font-bold tracking-tight text-[#1D251A]">
-              {site.ten_nha_may} · {site.cong_suat_kwp} kWp
+              {translateSiteName(site.ten_nha_may, lang)} · {site.cong_suat_kwp} kWp
             </h1>
             <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-[3px] bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC]">
               {site.ma_he}
             </span>
             {demo_mode.enabled && (
               <span
-                title="Chế độ Demo phần cứng đang bật — vào tab Sản lượng theo giờ để phát gói tự động hoặc chạy kịch bản"
+                title={t(
+                  'Chế độ Demo phần cứng đang bật — vào tab Sản lượng theo giờ để chạy kịch bản',
+                  'Hardware Demo Mode active — open Hourly Output to run test scenarios'
+                )}
                 className="text-[10.5px] font-semibold px-2 py-0.5 rounded-[3px] bg-[#FEF6E4] text-[#9E6005] border border-[#E59A1A] flex items-center gap-1"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[#E59A1A]" />
@@ -65,24 +70,26 @@ export function HeaderBar({
               {chain_integrity.valid ? (
                 <>
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  SHA-256: Hợp lệ
+                  {t('SHA-256: Hợp lệ', 'SHA-256: Valid')}
                 </>
               ) : (
                 <>
                   <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                  SHA-256: Lỗi (#{chain_integrity.broken_indices.join(', #')})
+                  {t('SHA-256: Lỗi', 'SHA-256: Error')} (#{chain_integrity.broken_indices.join(', #')})
                 </>
               )}
             </span>
           </div>
           <p className="text-[11.5px] sm:text-[12px] text-[#556250] mt-0.5 truncate">
-            Nguồn: IoT, Inverter ({site.hang_inverter}), Công tơ EVN ({site.so_hieu_cong_to})
+            {t('Nguồn:', 'Sources:')} IoT, Inverter ({site.hang_inverter}),{' '}
+            {t('Công tơ EVN', 'EVN Meter')} ({site.so_hieu_cong_to})
             <span className="hidden sm:inline">
               <span className="mx-1.5 text-[#B9C8A5]">|</span>
-              Vai trò: <strong className="text-[#2A581B]">{ROLE_META[role].short}</strong>
+              {t('Vai trò:', 'Role:')}{' '}
+              <strong className="text-[#2A581B]">{translateRoleShort(role, lang)}</strong>
               <span className="mx-1.5 text-[#B9C8A5]">|</span>
               <span className="font-mono text-[11px]">
-                {sseConnected ? 'Trực tuyến' : 'Đang đồng bộ'}
+                {sseConnected ? t('Trực tuyến', 'Online') : t('Đang đồng bộ', 'Syncing')}
               </span>
             </span>
           </p>
@@ -90,22 +97,28 @@ export function HeaderBar({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        <LanguageSwitcher variant="default" compact />
+
         <button
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          title="Tải lại số liệu từ Supabase"
+          title={t('Tải lại số liệu từ Supabase', 'Reload data from Supabase')}
           className="px-2.5 sm:px-3 py-2 text-[12px] font-medium bg-[#F9FAF4] hover:bg-[#EEF4E4] text-[#2A581B] border border-[#CFDABC] rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span className="hidden sm:inline">Làm mới</span>
+          <span className="hidden sm:inline">{t('Làm mới', 'Refresh')}</span>
         </button>
 
         <button
           type="button"
           onClick={onExportDossier}
           disabled={exportBlocked}
-          title={exportBlocked ? dashboard.block_reason || 'Chưa đạt đủ 4 điều kiện cổng kiểm tra' : 'Xuất hồ sơ điện sạch'}
+          title={
+            exportBlocked
+              ? translateBlockReason(dashboard.block_reason, lang)
+              : t('Xuất hồ sơ điện sạch', 'Export clean electricity dossier')
+          }
           className={`px-3 sm:px-4 py-2 text-[12.5px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 border transition-colors ${
             exportBlocked
               ? 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C] cursor-not-allowed'
@@ -115,12 +128,14 @@ export function HeaderBar({
           {exportBlocked ? (
             <>
               <Lock className="w-3.5 h-3.5" />
-              <span>Khóa xuất ({passedGates}/{totalGates})</span>
+              <span>
+                {t('Khóa xuất', 'Locked')} ({passedGates}/{totalGates})
+              </span>
             </>
           ) : (
             <>
               <Download className="w-3.5 h-3.5" />
-              <span>Xuất hồ sơ</span>
+              <span>{t('Xuất hồ sơ', 'Export')}</span>
             </>
           )}
         </button>

@@ -1,8 +1,13 @@
 import type { HourlyRecord, UserRole } from '../types/recx';
+import type { Lang } from './i18n';
 
-export function formatNum(n: number | null | undefined, maxDecimals = 1): string {
+export function formatNum(
+  n: number | null | undefined,
+  maxDecimals = 1,
+  lang: Lang = 'vi'
+): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '—';
-  return n.toLocaleString('vi-VN', {
+  return n.toLocaleString(lang === 'en' ? 'en-US' : 'vi-VN', {
     minimumFractionDigits: 0,
     maximumFractionDigits: maxDecimals,
   });
@@ -80,44 +85,50 @@ export function isManualReplacement(r: HourlyRecord): boolean {
   );
 }
 
-export function recordStatusDisplay(r: HourlyRecord): { label: string; badgeClass: string } {
+export function recordStatusDisplay(
+  r: HourlyRecord,
+  lang: Lang = 'vi'
+): { label: string; badgeClass: string } {
   if (isManualReplacement(r)) {
     return {
-      label: 'Nhập tay thay thế',
+      label: lang === 'en' ? 'Manual replacement' : 'Nhập tay thay thế',
       badgeClass: 'bg-[#FFF3DA] text-[#8A5004] border-[#E5B85B]',
     };
   }
-  return statusMeta(r.trang_thai);
+  return statusMeta(r.trang_thai, lang);
 }
 
-export function statusMeta(status: HourlyRecord['trang_thai']): {
+export function statusMeta(
+  status: HourlyRecord['trang_thai'],
+  lang: Lang = 'vi'
+): {
   label: string;
   badgeClass: string;
 } {
   switch (status) {
     case 'dat':
       return {
-        label: 'Khớp 3 nguồn',
+        label: lang === 'en' ? '3-source match' : 'Khớp 3 nguồn',
         badgeClass: 'bg-[#E9F3DC] text-[#2A581B] border-[#B8D496]',
       };
     case 'da_giai_trinh':
       return {
-        label: 'Đã giải trình',
+        label: lang === 'en' ? 'Explained' : 'Đã giải trình',
         badgeClass: 'bg-[#E3F1E8] text-[#1E5631] border-[#9EC8AE]',
       };
     case 'co_lech_nguon':
       return {
-        label: 'Lệch nguồn',
+        label: lang === 'en' ? 'Source mismatch' : 'Lệch nguồn',
         badgeClass: 'bg-[#FEF6E4] text-[#9E6005] border-[#E8B85B]',
       };
     case 'thieu_du_lieu':
       return {
-        label: 'Thiếu dữ liệu',
+        label: lang === 'en' ? 'Missing data' : 'Thiếu dữ liệu',
         badgeClass: 'bg-[#F4F5F0] text-[#556250] border-[#C5CEBC]',
       };
     case 'bat_thuong_vat_ly':
       return {
-        label: 'Lỗi vật lý',
+        label: lang === 'en' ? 'Physical error' : 'Lỗi vật lý',
         badgeClass: 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]',
       };
   }

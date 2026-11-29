@@ -7,12 +7,15 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
+import { useI18n } from '../lib/i18n';
 
 interface LandingPageProps {
   onGoToLogin: () => void;
 }
 
 export function LandingPage({ onGoToLogin }: LandingPageProps) {
+  const { lang, t } = useI18n();
   const [isScrolled, setIsScrolled] = useState(false);
 
   useEffect(() => {
@@ -22,7 +25,6 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Dùng cuộn mượt gốc của trình duyệt (compositor thread, không xung đột rAF) — hết hoàn toàn khựng/lag ở khoảng cách gần
   function handleNavClick(e: React.MouseEvent<HTMLAnchorElement>, sectionId: string) {
     e.preventDefault();
     const el = document.getElementById(sectionId);
@@ -35,11 +37,13 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
 
   return (
     <div className="min-h-screen w-full overflow-x-clip relative text-[#1D251A] flex flex-col">
-      {/* ẢNH NỀN SOLAR CỐ ĐỊNH TOÀN TRANG — ĐỒNG BỘ VỚI DASHBOARD */}
       <div className="fixed inset-0 z-0 pointer-events-none select-none will-change-transform">
         <img
           src="/hero-solar-factory.jpg"
-          alt="Hệ thống điện mặt trời áp mái nhà máy xuất khẩu"
+          alt={t(
+            'Hệ thống điện mặt trời áp mái nhà máy xuất khẩu',
+            'Export factory rooftop solar installation'
+          )}
           className="w-full h-full object-cover object-center"
         />
         <div
@@ -51,7 +55,6 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
         />
       </div>
 
-      {/* Header: trên cùng hoàn toàn trong suốt hòa vào nền (không có đường line cắt ngang), cuộn xuống hóa Pill kính mờ */}
       <div
         className={`fixed top-0 inset-x-0 z-40 transition-all duration-300 ease-out ${
           isScrolled ? 'px-3 sm:px-6 pt-3' : 'px-0 pt-0'
@@ -94,7 +97,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                   REC<span className="text-[#E59A1A]">x</span>change
                 </div>
                 <div className="text-[10px] uppercase tracking-[0.06em] text-[#3B4B35] font-medium truncate">
-                  GreenFarm · Sáng tạo Xanh 2026
+                  {t('GreenFarm · Sáng tạo Xanh 2026', 'GreenFarm · Green Innovation 2026')}
                 </div>
               </div>
             </button>
@@ -105,56 +108,71 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                 onClick={(e) => handleNavClick(e, 'architecture')}
                 className="hover:text-[#2A581B] transition-colors"
               >
-                4 lớp kiểm soát
+                {t('4 lớp kiểm soát', '4 Control Layers')}
               </a>
               <a
                 href="#audiences"
                 onClick={(e) => handleNavClick(e, 'audiences')}
                 className="hover:text-[#2A581B] transition-colors"
               >
-                4 vai trò
+                {t('4 vai trò', '4 Roles')}
               </a>
               <a
                 href="#principles"
                 onClick={(e) => handleNavClick(e, 'principles')}
                 className="hover:text-[#2A581B] transition-colors"
               >
-                Phạm vi
+                {t('Phạm vi', 'Scope')}
               </a>
             </nav>
 
-            <button
-              type="button"
-              onClick={onGoToLogin}
-              className={`text-[13px] font-semibold text-[#1D251A] bg-[#E59A1A] hover:bg-[#C8820E] border border-[#C8820E]/70 inline-flex items-center gap-1.5 cursor-pointer transition-all duration-300 shrink-0 ${
-                isScrolled ? 'px-4 py-1.5 rounded-full shadow-xs' : 'px-3.5 sm:px-4 py-2 rounded-[6px]'
-              }`}
-            >
-              Đăng nhập
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <LanguageSwitcher variant={isScrolled ? 'glass' : 'default'} compact />
+              <button
+                type="button"
+                onClick={onGoToLogin}
+                className={`text-[13px] font-semibold text-[#1D251A] bg-[#E59A1A] hover:bg-[#C8820E] border border-[#C8820E]/70 inline-flex items-center gap-1.5 cursor-pointer transition-all duration-300 shrink-0 ${
+                  isScrolled ? 'px-4 py-1.5 rounded-full shadow-xs' : 'px-3.5 sm:px-4 py-2 rounded-[6px]'
+                }`}
+              >
+                {t('Đăng nhập', 'Sign in')}
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </header>
       </div>
 
-      {/* NỘI DUNG CHÍNH NỔI TRÊN NỀN SOLAR CỐ ĐỊNH — RÚT GỌN CÔ ĐỌNG, CHỈ GIỮ Ý CHÍNH */}
       <main className="relative z-10 flex-1">
-        {/* HERO */}
         <section className="pt-26 sm:pt-30 pb-14 sm:pb-18">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 grid grid-cols-1 xl:grid-cols-12 gap-8 xl:gap-10 items-center">
             <div className="xl:col-span-7 space-y-5 min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/85 backdrop-blur-sm border border-[#B8D496] rounded-full text-[11px] font-semibold text-[#2A581B] uppercase tracking-[0.05em] shadow-xs">
-                MRV Điện sạch · Áp mái 100 kWp – 1 MWp
+                {t(
+                  'MRV Điện sạch · Áp mái 100 kWp – 1 MWp',
+                  'Clean Power MRV · Rooftop 100 kWp – 1 MWp'
+                )}
               </div>
 
               <h1 className="text-[32px] sm:text-[40px] xl:text-[46px] font-bold tracking-tight text-[#142211] leading-[1.14]">
-                Đo đúng, chứng minh đủ cho{' '}
-                <span className="text-[#2A581B]">từng kWh điện sạch.</span>
+                {lang === 'en' ? (
+                  <>
+                    Measure accurately, prove{' '}
+                    <span className="text-[#2A581B]">every clean kWh.</span>
+                  </>
+                ) : (
+                  <>
+                    Đo đúng, chứng minh đủ cho{' '}
+                    <span className="text-[#2A581B]">từng kWh điện sạch.</span>
+                  </>
+                )}
               </h1>
 
               <p className="text-[14.5px] sm:text-[15.5px] text-[#283823] leading-relaxed max-w-xl font-medium">
-                Đối chiếu 3 nguồn đo theo giờ · Lưu trữ chuỗi băm SHA-256 · Xuất hồ sơ I-REC và
-                Scope 2 cho nhà máy xuất khẩu.
+                {t(
+                  'Đối chiếu 3 nguồn đo theo giờ · Lưu trữ chuỗi băm SHA-256 · Xuất hồ sơ I-REC và Scope 2 cho nhà máy xuất khẩu.',
+                  'Hourly 3-source reconciliation · SHA-256 hash-chained ledger · Ready-to-audit I-REC and Scope 2 dossiers for export factories.'
+                )}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -163,7 +181,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                   onClick={onGoToLogin}
                   className="px-5 py-2.5 text-[13.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[8px] shadow-md shadow-[#2A581B]/25 inline-flex items-center gap-2 cursor-pointer transition-all"
                 >
-                  Đăng nhập hệ thống
+                  {t('Đăng nhập hệ thống', 'Open platform')}
                   <ArrowRight className="w-4 h-4 text-[#F2A922]" />
                 </button>
                 <a
@@ -171,7 +189,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                   onClick={(e) => handleNavClick(e, 'architecture')}
                   className="px-4 py-2.5 text-[13.5px] font-semibold bg-white/82 hover:bg-white text-[#2A581B] border border-white/80 backdrop-blur-sm rounded-[8px] inline-flex items-center gap-2 shadow-xs transition-colors"
                 >
-                  Quy trình 4 lớp
+                  {t('Quy trình 4 lớp', '4-layer workflow')}
                 </a>
               </div>
 
@@ -180,19 +198,23 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                   <div className="text-[15.5px] sm:text-[16px] font-bold text-[#2A581B] tabular-nums whitespace-nowrap">
                     100 kWp – 1 MWp
                   </div>
-                  <div className="text-[11px] text-[#455540] mt-0.5">Nhà máy xuất khẩu</div>
+                  <div className="text-[11px] text-[#455540] mt-0.5">
+                    {t('Nhà máy xuất khẩu', 'Export factories')}
+                  </div>
                 </div>
                 <div className="bg-white/82 backdrop-blur-md border border-white/75 shadow-sm rounded-[8px] p-3.5">
                   <div className="text-[15.5px] sm:text-[16px] font-bold text-[#2A581B] tabular-nums whitespace-nowrap">
-                    3 nguồn độc lập
+                    {t('3 nguồn độc lập', '3 independent sources')}
                   </div>
                   <div className="text-[11px] text-[#455540] mt-0.5">Inverter · EVN · IoT</div>
                 </div>
                 <div className="bg-white/82 backdrop-blur-md border border-white/75 shadow-sm rounded-[8px] p-3.5">
                   <div className="text-[15.5px] sm:text-[16px] font-bold text-[#C8820E] tabular-nums whitespace-nowrap">
-                    0,681 tCO₂/MWh
+                    {lang === 'en' ? '0.681 tCO₂/MWh' : '0,681 tCO₂/MWh'}
                   </div>
-                  <div className="text-[11px] text-[#455540] mt-0.5">Hệ số lưới VN 2024</div>
+                  <div className="text-[11px] text-[#455540] mt-0.5">
+                    {t('Hệ số lưới VN 2024', 'VN Grid Factor 2024')}
+                  </div>
                 </div>
               </div>
             </div>
@@ -200,7 +222,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
             <div className="xl:col-span-5 bg-[#1D4012]/90 backdrop-blur-md text-white border border-white/15 rounded-[12px] p-5 space-y-3.5 min-w-0 shadow-[0_18px_48px_rgba(18,42,11,0.28)]">
               <div className="flex items-center justify-between pb-1 gap-2">
                 <span className="text-[12px] font-bold uppercase tracking-[0.06em] text-[#F2A922]">
-                  Chuỗi kiểm chứng theo giờ
+                  {t('Chuỗi kiểm chứng theo giờ', 'Hourly verification pipeline')}
                 </span>
                 <span className="font-mono text-[11px] px-2 py-0.5 bg-[#132C0B]/80 border border-white/15 rounded-[4px] text-[#C8DFB3] shrink-0">
                   TRL 4 · MRV
@@ -211,23 +233,35 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
                 {[
                   {
                     num: '01',
-                    title: 'Thu thập 3 nguồn độc lập',
-                    desc: 'Inverter · Công tơ EVN · IoT ESP32-S3 ký ECDSA P-256.',
+                    title: t('Thu thập 3 nguồn độc lập', '3-source metering'),
+                    desc: t(
+                      'Inverter · Công tơ EVN · IoT ESP32-S3 ký ECDSA P-256.',
+                      'Inverter · EVN utility meter · ESP32-S3 IoT with ECDSA P-256.'
+                    ),
                   },
                   {
                     num: '02',
-                    title: 'Đối chiếu 4 bước theo giờ',
-                    desc: 'Tự dùng = Tổng phát − Bán lưới · Gắn cờ khi lệch > 5%.',
+                    title: t('Đối chiếu 4 bước theo giờ', '4-step hourly reconciliation'),
+                    desc: t(
+                      'Tự dùng = Tổng phát − Bán lưới · Gắn cờ khi lệch > 5%.',
+                      'Self-use = Generation − Export · Flags variance > 5%.'
+                    ),
                   },
                   {
                     num: '03',
-                    title: 'Lưu trữ nối chuỗi SHA-256',
-                    desc: 'Chỉ ghi thêm (append-only) · Sửa 1 bản ghi sẽ khóa hồ sơ.',
+                    title: t('Lưu trữ nối chuỗi SHA-256', 'SHA-256 hash-chained ledger'),
+                    desc: t(
+                      'Chỉ ghi thêm (append-only) · Sửa 1 bản ghi sẽ khóa hồ sơ.',
+                      'Append-only ledger · Any record edit automatically locks export.'
+                    ),
                   },
                   {
                     num: '04',
-                    title: 'Hồ sơ I-REC & Scope 2',
-                    desc: '6 giấy tờ I-REC · GHG Protocol · Link kiểm toán chỉ đọc.',
+                    title: t('Hồ sơ I-REC & Scope 2', 'I-REC & Scope 2 dossier'),
+                    desc: t(
+                      '6 giấy tờ I-REC · GHG Protocol · Link kiểm toán chỉ đọc.',
+                      '6 I-REC forms · GHG Protocol · Read-only audit portal.'
+                    ),
                   },
                 ].map((step) => (
                   <div
@@ -248,34 +282,45 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
           </div>
         </section>
 
-        {/* PHẦN 2: 4 LỚP KIỂM SOÁT — GỌN SẮC NÉT TRÊN NỀN SOLAR CỐ ĐỊNH */}
         <section id="architecture" className="py-10 sm:py-12">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
             <h2 className="text-[21px] sm:text-[24px] font-bold text-[#142211]">
-              4 lớp kiểm soát chất lượng dữ liệu
+              {t('4 lớp kiểm soát chất lượng dữ liệu', '4 data quality control layers')}
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               {[
                 {
                   icon: Cpu,
-                  title: 'IoT ký số tại điểm đo',
-                  desc: 'ESP32-S3 + RS485 ký ECDSA P-256, lắp độc lập sau công tơ EVN.',
+                  title: t('IoT ký số tại điểm đo', 'Edge-signed IoT'),
+                  desc: t(
+                    'ESP32-S3 + RS485 ký ECDSA P-256, lắp độc lập sau công tơ EVN.',
+                    'ESP32-S3 + RS485 signing ECDSA P-256 at the utility tie-in.'
+                  ),
                 },
                 {
                   icon: GitCompareArrows,
-                  title: 'Đối chiếu theo giờ',
-                  desc: 'Lệch IoT > 5% tự gắn cờ · Đối chiếu biên bản EVN < 2%.',
+                  title: t('Đối chiếu theo giờ', 'Hourly reconciliation'),
+                  desc: t(
+                    'Lệch IoT > 5% tự gắn cờ · Đối chiếu biên bản EVN < 2%.',
+                    'Flags IoT variance > 5% · Matches EVN settlement within 2%.'
+                  ),
                 },
                 {
                   icon: ShieldCheck,
-                  title: 'Chuỗi băm SHA-256',
-                  desc: 'Append-Only trên Supabase · Chốt mã băm ngoài hệ thống.',
+                  title: t('Chuỗi băm SHA-256', 'SHA-256 hash chain'),
+                  desc: t(
+                    'Append-Only trên Supabase · Chốt mã băm ngoài hệ thống.',
+                    'Append-only storage on Supabase · External periodic hash anchoring.'
+                  ),
                 },
                 {
                   icon: FileCheck2,
-                  title: 'Hồ sơ I-REC & Scope 2',
-                  desc: 'Tách riêng điện mua lưới (Scope 2) và điện mặt trời tự dùng.',
+                  title: t('Hồ sơ I-REC & Scope 2', 'I-REC & Scope 2 dossier'),
+                  desc: t(
+                    'Tách riêng điện mua lưới (Scope 2) và điện mặt trời tự dùng.',
+                    'Separates grid-purchased power (Scope 2) from on-site solar.'
+                  ),
                 },
               ].map((card, i) => {
                 const Icon = card.icon;
@@ -296,19 +341,18 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
           </div>
         </section>
 
-        {/* PHẦN 3: 4 VAI TRÒ & 4 NGUYÊN TẮC ĐỊNH VỊ — TỐI GIẢN */}
         <section id="audiences" className="py-10 sm:py-14">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-[21px] sm:text-[24px] font-bold text-[#142211]">
-                Phân quyền 4 nhóm người dùng
+                {t('Phân quyền 4 nhóm người dùng', 'Role-based access (4 roles)')}
               </h2>
               <button
                 type="button"
                 onClick={onGoToLogin}
                 className="px-4 py-2 text-[13px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[8px] inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
               >
-                Đăng nhập theo vai trò
+                {t('Đăng nhập theo vai trò', 'Sign in by role')}
                 <ArrowRight className="w-3.5 h-3.5 text-[#F2A922]" />
               </button>
             </div>
@@ -317,23 +361,35 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
               {[
                 {
                   badge: '100 kWp – 1 MWp',
-                  title: 'Nhà máy xuất khẩu',
-                  desc: 'Theo dõi sản lượng, nạp CSV, giải trình lệch nguồn và xuất hồ sơ.',
+                  title: t('Nhà máy xuất khẩu', 'Export factory'),
+                  desc: t(
+                    'Theo dõi sản lượng, nạp CSV, giải trình lệch nguồn và xuất hồ sơ.',
+                    'Track hourly output, import CSV, resolve discrepancies, and export dossiers.'
+                  ),
                 },
                 {
-                  badge: 'Đối tác I-REC',
-                  title: 'Đơn vị đăng ký',
-                  desc: 'Rà soát 6 giấy tờ I-REC, kiểm tra SHA-256 và cấp link xác minh.',
+                  badge: t('Đối tác I-REC', 'I-REC Partner'),
+                  title: t('Đơn vị đăng ký', 'Registrant'),
+                  desc: t(
+                    'Rà soát 6 giấy tờ I-REC, kiểm tra SHA-256 và cấp link xác minh.',
+                    'Review 6 I-REC forms, verify SHA-256 integrity, and issue audit links.'
+                  ),
                 },
                 {
-                  badge: 'Chỉ đọc',
-                  title: 'Kiểm toán & Nhãn hàng',
-                  desc: 'Chỉ xem dữ liệu, kiểm tra chuỗi băm và tải báo cáo Scope 2.',
+                  badge: t('Chỉ đọc', 'Read-only'),
+                  title: t('Kiểm toán & Nhãn hàng', 'Auditor & Brand'),
+                  desc: t(
+                    'Chỉ xem dữ liệu, kiểm tra chuỗi băm và tải báo cáo Scope 2.',
+                    'View-only access to verify hash chain and download Scope 2 reports.'
+                  ),
                 },
                 {
-                  badge: 'Kỹ thuật',
-                  title: 'Quản trị hệ thống',
-                  desc: 'Cấu hình ngưỡng lệch, quản trị IoT và chạy bài thử 20–10–10.',
+                  badge: t('Kỹ thuật', 'Engineering'),
+                  title: t('Quản trị hệ thống', 'System Admin'),
+                  desc: t(
+                    'Cấu hình ngưỡng lệch, quản trị IoT và chạy bài thử 20–10–10.',
+                    'Configure thresholds, manage IoT gateways, and run 20–10–10 tests.'
+                  ),
                 },
               ].map((item, idx) => (
                 <div
@@ -355,14 +411,26 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
             >
               <div className="flex items-center gap-2 text-[12.5px] font-bold uppercase tracking-[0.05em] text-[#2A581B] mb-3">
                 <Building2 className="w-4 h-4" />
-                Phạm vi hệ thống
+                {t('Phạm vi hệ thống', 'System scope')}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[12px]">
                 {[
-                  'Không cấp chứng chỉ — chỉ lập hồ sơ bằng chứng.',
-                  'Không tạo token, không giao dịch bản ghi.',
-                  'Chỉ tính điện tự dùng đã đối chiếu theo giờ.',
-                  'Số chính thức từ công tơ EVN; IoT dùng để kiểm tra.',
+                  t(
+                    'Không cấp chứng chỉ — chỉ lập hồ sơ bằng chứng.',
+                    'Evidence preparation only — does not act as a certificate registry.'
+                  ),
+                  t(
+                    'Không tạo token, không giao dịch bản ghi.',
+                    'No tokens and no record trading.'
+                  ),
+                  t(
+                    'Chỉ tính điện tự dùng đã đối chiếu theo giờ.',
+                    'Counts only verified hourly on-site self-consumption.'
+                  ),
+                  t(
+                    'Số chính thức từ công tơ EVN; IoT dùng để kiểm tra.',
+                    'EVN utility meter is official; IoT serves as independent cross-check.'
+                  ),
                 ].map((p, idx) => (
                   <div
                     key={idx}
@@ -377,7 +445,6 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
         </section>
       </main>
 
-      {/* FOOTER */}
       <footer className="relative z-10 bg-[#1B3C10]/92 backdrop-blur-md text-[#C5DBB0] py-6">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-4 text-[12px]">
           <div className="flex items-center gap-2.5">
@@ -387,7 +454,8 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
               className="w-7 h-7 rounded-full bg-white border border-[#8BB861] shrink-0"
             />
             <span>
-              <strong className="text-white">RECxchange</strong> · Đội GreenFarm — Sáng tạo Xanh 2026
+              <strong className="text-white">RECxchange</strong> ·{' '}
+              {t('Đội GreenFarm — Sáng tạo Xanh 2026', 'Team GreenFarm — Green Innovation 2026')}
             </span>
           </div>
           <button
@@ -395,7 +463,7 @@ export function LandingPage({ onGoToLogin }: LandingPageProps) {
             onClick={onGoToLogin}
             className="text-[#F2A922] font-semibold hover:underline cursor-pointer"
           >
-            Đăng nhập hệ thống →
+            {t('Đăng nhập hệ thống →', 'Open platform →')}
           </button>
         </div>
       </footer>

@@ -9,6 +9,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { ROLE_META, formatDateVn, formatHourRange, formatNum, statusMeta } from '../lib/format';
+import { translateBillNote, translateFlagReason, useI18n } from '../lib/i18n';
 import type { DashboardPayload, UserRole } from '../types/recx';
 
 interface ReconciliationPageProps {
@@ -42,6 +43,7 @@ export function ReconciliationPage({
   onRefresh,
   onNotify,
 }: ReconciliationPageProps) {
+  const { lang, t } = useI18n();
   const canEdit = ROLE_META[role].canEdit;
   const isFactory = role === 'nha_may';
   const isAdmin = role === 'quan_tri';
@@ -52,7 +54,6 @@ export function ReconciliationPage({
   const [evidence, setEvidence] = useState('');
   const [explainErr, setExplainErr] = useState<string | null>(null);
 
-  // Biểu mẫu nạp bản thay thế số đo đúng cho giờ bất thường vật lý / thiếu dữ liệu
   const [replaceFlagId, setReplaceFlagId] = useState<number | null>(null);
   const [repGen, setRepGen] = useState('');
   const [repExp, setRepExp] = useState('');
@@ -85,7 +86,6 @@ export function ReconciliationPage({
     setThreshold(dashboard.site.nguong_lech_pct);
   }, [dashboard.site.nguong_lech_pct]);
 
-  // Giữ đúng kỳ EVN đang chọn (kể cả kỳ mới vừa lưu trước khi dashboard kịp đồng bộ)
   useEffect(() => {
     const byPeriod = dashboard.monthly_bills_by_period;
     const matched = selectedBillYm && byPeriod ? byPeriod[selectedBillYm] : undefined;
@@ -117,13 +117,19 @@ export function ReconciliationPage({
     e.preventDefault();
     if (!selectedFlagId) return;
     if (reason.trim().length < 5) {
-      const msg = 'Vui lòng nhập lý do giải trình kỹ thuật (tối thiểu 5 ký tự).';
+      const msg = t(
+        'Vui lòng nhập lý do giải trình kỹ thuật (tối thiểu 5 ký tự).',
+        'Please enter a technical explanation (minimum 5 characters).'
+      );
       setExplainErr(msg);
       onNotify(msg, 'err');
       return;
     }
     if (evidence.trim().length < 3) {
-      const msg = 'Vui lòng nhập ghi chú bằng chứng đính kèm (tối thiểu 3 ký tự).';
+      const msg = t(
+        'Vui lòng nhập ghi chú bằng chứng đính kèm (tối thiểu 3 ký tự).',
+        'Please enter an evidence note (minimum 3 characters).'
+      );
       setExplainErr(msg);
       onNotify(msg, 'err');
       return;
@@ -136,9 +142,14 @@ export function ReconciliationPage({
       setReason('');
       setEvidence('');
       onRefresh();
-      onNotify('Đã ghi bản điều chỉnh vào chuỗi SHA-256.');
+      onNotify(
+        t(
+          'Đã ghi bản điều chỉnh nối tiếp vào chuỗi SHA-256.',
+          'Adjustment record appended to SHA-256 chain.'
+        )
+      );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Lỗi gửi giải trình';
+      const msg = err instanceof Error ? err.message : t('Lỗi gửi giải trình', 'Explanation failed');
       setExplainErr(msg);
       onNotify(msg, 'err');
     } finally {
@@ -157,7 +168,7 @@ export function ReconciliationPage({
     setRepGen(r.tong_phat_kwh !== null ? String(r.tong_phat_kwh) : '');
     setRepExp(r.ban_luoi_kwh !== null ? String(r.ban_luoi_kwh) : '');
     setRepImp(r.mua_luoi_kwh !== null ? String(r.mua_luoi_kwh) : '');
-    // TUYỆT ĐỐI KHÔNG tự điền sẵn số IoT từ công tơ EVN! Nếu thiếu IoT thì bắt buộc để trống.
+    // Do not prefill missing IoT from EVN meter
     setRepIot(r.giam_sat_ban_luoi_kwh !== null ? String(r.giam_sat_ban_luoi_kwh) : '');
     setRepReason('');
     setRepEvidence('');
@@ -171,19 +182,28 @@ export function ReconciliationPage({
     const iotVal = Number(repIot);
     const impVal = repImp.trim() === '' ? null : Number(repImp);
     if (!Number.isFinite(genVal) || !Number.isFinite(expVal) || !Number.isFinite(iotVal)) {
-      const msg = 'Vui lòng nhập đủ 3 số đo hợp lệ (Tổng phát, Bán lưới EVN và IoT giám sát).';
+      const msg = t(
+        'Vui lòng nhập đủ 3 số đo hợp lệ (Tổng phát, Bán lưới EVN và IoT).',
+        'Please enter valid numbers for Generation, EVN Export, and IoT.'
+      );
       setReplaceErr(msg);
       onNotify(msg, 'err');
       return;
     }
     if (repReason.trim().length < 5) {
-      const msg = 'Vui lòng nhập lý do thay thế số đo (tối thiểu 5 ký tự).';
+      const msg = t(
+        'Vui lòng nhập lý do thay thế số đo (tối thiểu 5 ký tự).',
+        'Please enter a replacement reason (minimum 5 characters).'
+      );
       setReplaceErr(msg);
       onNotify(msg, 'err');
       return;
     }
     if (repEvidence.trim().length < 3) {
-      const msg = 'Vui lòng nhập ghi chú chứng từ / ảnh công tơ đối chiếu (tối thiểu 3 ký tự).';
+      const msg = t(
+        'Vui lòng nhập ghi chú chứng từ đối chiếu (tối thiểu 3 ký tự).',
+        'Please enter verification evidence (minimum 3 characters).'
+      );
       setReplaceErr(msg);
       onNotify(msg, 'err');
       return;
@@ -203,9 +223,14 @@ export function ReconciliationPage({
       if (res.monthly_bill) setBillOverride(res.monthly_bill);
       setReplaceFlagId(null);
       onRefresh();
-      onNotify('Đã ghi bản thay thế vào chuỗi SHA-256 và tính lại Bước 4 EVN.');
+      onNotify(
+        t(
+          'Đã ghi bản thay thế vào chuỗi SHA-256 và cập nhật đối chiếu EVN.',
+          'Replacement record appended to SHA-256 chain and EVN variance recalculated.'
+        )
+      );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Lỗi nạp bản ghi thay thế';
+      const msg = err instanceof Error ? err.message : t('Lỗi nạp bản thay thế', 'Replacement failed');
       setReplaceErr(msg);
       onNotify(msg, 'err');
     } finally {
@@ -215,7 +240,7 @@ export function ReconciliationPage({
 
   async function handleImportCsv() {
     if (!csvText.trim()) {
-      const msg = 'Vui lòng nhập nội dung CSV hợp lệ trước khi nạp.';
+      const msg = t('Nội dung CSV đang trống.', 'CSV content is empty.');
       setCsvFeedback({ tone: 'err', msg });
       onNotify(msg, 'err');
       return;
@@ -228,11 +253,17 @@ export function ReconciliationPage({
         setBillOverride(res.monthly_bill);
       }
       const tone = res.imported > 0 ? 'ok' : 'err';
-      setCsvFeedback({ tone, msg: res.message });
+      const displayMsg =
+        lang === 'en'
+          ? res.imported === 0 && res.skipped_duplicates > 0
+            ? `Skipped ${res.skipped_duplicates} duplicate row(s) already in ledger.`
+            : `Imported ${res.imported} row(s). EVN ${res.monthly_bill?.ky_chot ?? ''}: variance ${formatNum(res.monthly_bill?.sai_lech_pct, 2, 'en')}%.`
+          : res.message;
+      setCsvFeedback({ tone, msg: displayMsg });
       onRefresh();
-      onNotify(res.message, tone);
+      onNotify(displayMsg, tone);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Lỗi kiểm tra dữ liệu CSV';
+      const msg = err instanceof Error ? err.message : t('Lỗi kiểm tra dữ liệu CSV', 'CSV import error');
       setCsvFeedback({ tone: 'err', msg });
       onNotify(msg, 'err');
     } finally {
@@ -246,15 +277,19 @@ export function ReconciliationPage({
     const yMm = kyChot.match(/(?:^|\D)(20\d{2})[/-](\d{1,2})(?:\D|$)/);
     const parsedMonth = mMy ? Number(mMy[1]) : yMm ? Number(yMm[2]) : NaN;
     if (!kyChot.trim() || !Number.isFinite(parsedMonth) || parsedMonth < 1 || parsedMonth > 12) {
-      const msg =
-        'Kỳ chốt không hợp lệ (tháng phải nằm từ 01 đến 12, VD: "01/2026" hoặc "02/2026").';
+      const msg = t(
+        'Kỳ chốt không hợp lệ (tháng 01–12, VD: "01/2026").',
+        'Invalid period (month must be 01–12, e.g. "01/2026").'
+      );
       setBillErr(msg);
       onNotify(msg, 'err');
       return;
     }
     if (!soBienBanEvn.trim() || soBienBanEvn.trim().length < 4) {
-      const msg =
-        'Vui lòng nhập số hiệu biên bản hoặc tên tệp chốt chỉ số EVN (tối thiểu 4 ký tự).';
+      const msg = t(
+        'Vui lòng nhập số biên bản hoặc tên tệp EVN (tối thiểu 4 ký tự).',
+        'Please enter EVN statement reference (minimum 4 characters).'
+      );
       setBillErr(msg);
       onNotify(msg, 'err');
       return;
@@ -262,7 +297,7 @@ export function ReconciliationPage({
     const expVal = Number(evnExport);
     const impVal = Number(evnImport);
     if (!Number.isFinite(expVal) || expVal < 0 || !Number.isFinite(impVal) || impVal < 0) {
-      const msg = 'Số kWh bán lưới và mua lưới EVN phải là số không âm.';
+      const msg = t('Số kWh bán lưới và mua lưới phải ≥ 0.', 'Export and import kWh must be ≥ 0.');
       setBillErr(msg);
       onNotify(msg, 'err');
       return;
@@ -284,10 +319,13 @@ export function ReconciliationPage({
       setBillOverride(updated);
       onRefresh();
       onNotify(
-        `Đã lưu đối chiếu biên bản EVN ${updated.so_bien_ban_evn} (Bán lưới: ${formatNum(updated.evn_ban_luoi_kwh, 1)} kWh · Mua lưới: ${formatNum(updated.evn_mua_luoi_kwh, 1)} kWh).`
+        t(
+          `Đã lưu biên bản EVN ${updated.so_bien_ban_evn} (Bán: ${formatNum(updated.evn_ban_luoi_kwh, 1, lang)} · Mua: ${formatNum(updated.evn_mua_luoi_kwh, 1, lang)} kWh).`,
+          `Saved EVN statement ${updated.so_bien_ban_evn} (Export: ${formatNum(updated.evn_ban_luoi_kwh, 1, lang)} · Import: ${formatNum(updated.evn_mua_luoi_kwh, 1, lang)} kWh).`
+        )
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Lỗi cập nhật biên bản';
+      const msg = err instanceof Error ? err.message : t('Lỗi cập nhật biên bản', 'Update failed');
       setBillErr(msg);
       onNotify(msg, 'err');
     } finally {
@@ -301,10 +339,18 @@ export function ReconciliationPage({
       await api.updateThreshold(threshold);
       onRefresh();
       onNotify(
-        `Đã lưu ngưỡng lệch mới (${formatNum(threshold, 1)}%), áp dụng cho bản ghi mới.`
+        t(
+          `Đã lưu ngưỡng lệch theo giờ (${formatNum(threshold, 1, lang)}%), áp dụng cho các bản ghi mới.`,
+          `Hourly variance threshold updated to ${formatNum(threshold, 1, lang)}% for new records.`
+        )
       );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Chỉ Quản trị được đổi ngưỡng', 'err');
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : t('Chỉ Quản trị được đổi ngưỡng', 'Admin role required'),
+        'err'
+      );
     } finally {
       setBusy(false);
     }
@@ -312,34 +358,48 @@ export function ReconciliationPage({
 
   return (
     <div className="space-y-5">
-      {/* Quy trình 4 bước (không lộ tên slide nội bộ) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           {
             step: '01',
-            title: 'Đủ 3 nguồn',
-            desc: 'Thiếu nguồn nào đánh dấu thiếu, không ước tính hay nội suy.',
+            title: t('Đủ 3 nguồn', '3 Sources Required'),
+            desc: t(
+              'Thiếu nguồn nào đánh dấu thiếu, không ước tính hay nội suy.',
+              'Missing any source is marked incomplete — no interpolation.'
+            ),
           },
           {
             step: '02',
-            title: 'Giới hạn vật lý',
-            desc: 'Ban đêm = 0, không vượt công suất lắp đặt, bán lưới ≤ tổng phát.',
+            title: t('Giới hạn vật lý', 'Physical Bounds'),
+            desc: t(
+              'Ngoài giờ nắng = 0, không vượt công suất lắp đặt, bán lưới ≤ tổng phát.',
+              'Night = 0, within installed capacity, export ≤ generation.'
+            ),
           },
           {
             step: '03',
-            title: `Lệch nguồn ≤ ${formatNum(dashboard.site.nguong_lech_pct, 1)}%`,
-            desc: 'So sánh bán lưới theo giờ giữa cảm biến IoT và công tơ EVN.',
+            title: t(
+              `Lệch nguồn (≤ ${formatNum(dashboard.site.nguong_lech_pct, 1, lang)}%)`,
+              `Source Match (≤ ${formatNum(dashboard.site.nguong_lech_pct, 1, lang)}%)`
+            ),
+            desc: t(
+              'So sánh bán lưới theo giờ giữa cảm biến IoT và công tơ EVN.',
+              'Hourly export cross-check between IoT sensor and EVN meter.'
+            ),
           },
           {
             step: '04',
-            title: 'Biên bản EVN < 2%',
-            desc: 'Đối chiếu tổng bán lưới cuối kỳ với biên bản chốt chỉ số EVN.',
+            title: t('Biên bản EVN (< 2%)', 'EVN Statement (< 2%)'),
+            desc: t(
+              'Đối chiếu tổng bán lưới cuối kỳ với biên bản chốt chỉ số EVN.',
+              'Reconciles period export total against official EVN settlement.'
+            ),
           },
         ].map((item) => (
           <div key={item.step} className="bg-white border border-[#CFDABC] rounded-[4px] p-3.5">
             <div className="flex items-center gap-2">
               <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 bg-[#2A581B] text-white rounded-[3px] whitespace-nowrap shrink-0">
-                BƯỚC {item.step}
+                {t('BƯỚC', 'STEP')} {item.step}
               </span>
               <span className="text-[13px] font-bold text-[#1D251A] leading-snug">{item.title}</span>
             </div>
@@ -348,17 +408,19 @@ export function ReconciliationPage({
         ))}
       </div>
 
-      {/* Khu vực Giải trình giờ bị gắn cờ */}
       <section className="bg-white border border-[#CFDABC] rounded-[4px] overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#CFDABC] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Flag className="w-4 h-4 text-[#C8820E] shrink-0" />
             <div>
               <h2 className="text-[15px] font-bold text-[#1D251A]">
-                Khung giờ bị gắn cờ ({flaggedRecords.length})
+                {t(`Giờ bị gắn cờ (${flaggedRecords.length})`, `Flagged hours (${flaggedRecords.length})`)}
               </h2>
               <p className="text-[12px] text-[#556250]">
-                Giờ bị gắn cờ chưa tính vào hồ sơ. Giải trình hoặc thay thế sẽ ghi nối tiếp (append-only), giữ nguyên bản gốc.
+                {t(
+                  'Các giờ này chưa đưa vào hồ sơ. Khi giải trình hoặc thay thế, hệ thống ghi thêm bản nối tiếp và giữ nguyên bản gốc.',
+                  'Excluded from dossier until resolved. Explanations and replacements are appended while preserving originals.'
+                )}
               </p>
             </div>
           </div>
@@ -366,7 +428,7 @@ export function ReconciliationPage({
           {isAdmin && (
             <div className="flex flex-wrap items-center gap-2 text-[12px]">
               <Settings2 className="w-3.5 h-3.5 text-[#556250]" />
-              <span>Ngưỡng giờ mới:</span>
+              <span>{t('Ngưỡng lệch:', 'Threshold:')}</span>
               <input
                 type="number"
                 step="0.5"
@@ -383,7 +445,7 @@ export function ReconciliationPage({
                 disabled={busy}
                 className="px-2.5 py-1 bg-[#2A581B] text-white text-[11.5px] font-semibold rounded-[4px] cursor-pointer"
               >
-                Lưu
+                {t('Lưu', 'Save')}
               </button>
             </div>
           )}
@@ -393,11 +455,11 @@ export function ReconciliationPage({
           {flaggedRecords.length === 0 ? (
             <div className="bg-[#EEF4E4] border border-[#B8D496] rounded-[4px] p-4 flex items-center gap-2.5 text-[13px] text-[#2A581B] font-medium">
               <CheckCircle2 className="w-4 h-4" />
-              Không còn khung giờ nào bị gắn cờ.
+              {t('Không còn khung giờ nào bị gắn cờ.', 'No flagged hours remaining.')}
             </div>
           ) : (
             flaggedRecords.map((r) => {
-              const st = statusMeta(r.trang_thai);
+              const st = statusMeta(r.trang_thai, lang);
               const isOpen = selectedFlagId === r.id;
               const isReplaceOpen = replaceFlagId === r.id;
               const canReplace =
@@ -422,18 +484,20 @@ export function ReconciliationPage({
                         </span>
                         {r.trang_thai === 'co_lech_nguon' && r.lech_nguon_pct !== null && (
                           <span className="font-mono text-[11.5px] font-bold text-[#945804]">
-                            Lệch {formatNum(r.lech_nguon_pct, 1)}%
+                            {t('Lệch', 'Diff')} {formatNum(r.lech_nguon_pct, 1, lang)}%
                           </span>
                         )}
                       </div>
                       <div className="text-[12px] text-[#556250] tabular-nums">
-                        Inverter (A): <strong>{formatNum(r.tong_phat_kwh, 1)} kWh</strong> · Công tơ
-                        EVN (C): <strong>{formatNum(r.ban_luoi_kwh, 1)} kWh</strong> · Bộ giám sát
-                        IoT (B): <strong>{formatNum(r.giam_sat_ban_luoi_kwh, 1)} kWh</strong>
+                        Inverter (A): <strong>{formatNum(r.tong_phat_kwh, 1, lang)} kWh</strong> ·{' '}
+                        {t('Công tơ EVN (C)', 'EVN Meter (C)')}:{' '}
+                        <strong>{formatNum(r.ban_luoi_kwh, 1, lang)} kWh</strong> ·{' '}
+                        {t('IoT (B)', 'IoT (B)')}:{' '}
+                        <strong>{formatNum(r.giam_sat_ban_luoi_kwh, 1, lang)} kWh</strong>
                       </div>
                       <ul className="text-[12px] text-[#8A5004] list-disc list-inside">
                         {r.flag_reasons.map((msg, i) => (
-                          <li key={i}>{msg}</li>
+                          <li key={i}>{translateFlagReason(msg, lang)}</li>
                         ))}
                       </ul>
                     </div>
@@ -447,20 +511,25 @@ export function ReconciliationPage({
                         }}
                         className="px-3 py-1.5 text-[12px] font-semibold bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] rounded-[4px] cursor-pointer"
                       >
-                        {isOpen ? 'Đóng mẫu giải trình' : 'Giải trình & tạo bản điều chỉnh'}
+                        {isOpen
+                          ? t('Đóng mẫu giải trình', 'Close form')
+                          : t('Giải trình & điều chỉnh', 'Explain & adjust')}
                       </button>
                     )}
 
                     {r.trang_thai === 'co_lech_nguon' && isAdmin && (
                       <span className="text-[11.5px] px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] text-[#556250] rounded-[4px]">
-                        Chỉ Nhà máy được gửi giải trình
+                        {t('Chỉ Nhà máy được gửi giải trình', 'Factory role required to explain')}
                       </span>
                     )}
 
                     {r.trang_thai === 'bat_thuong_vat_ly' && (
                       <div className="flex flex-col items-end gap-1.5">
                         <span className="text-[11px] px-2.5 py-1 bg-[#FDF0EF] border border-[#E4A19C] text-[#A8271E] font-semibold rounded-[4px]">
-                          Lỗi vật lý — cần nạp lại số đo đúng
+                          {t(
+                            'Không giải trình được — cần nạp lại số đo đúng',
+                            'Cannot explain — submit corrected reading'
+                          )}
                         </span>
                         {canReplace && (
                           <button
@@ -468,7 +537,9 @@ export function ReconciliationPage({
                             onClick={() => openReplaceForm(r)}
                             className="px-3 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
                           >
-                            {isReplaceOpen ? 'Đóng' : 'Nạp bản thay thế'}
+                            {isReplaceOpen
+                              ? t('Đóng mẫu thay thế', 'Close form')
+                              : t('Nạp bản thay thế', 'Submit replacement')}
                           </button>
                         )}
                       </div>
@@ -477,7 +548,7 @@ export function ReconciliationPage({
                     {r.trang_thai === 'thieu_du_lieu' && (
                       <div className="flex flex-col items-end gap-1.5">
                         <span className="text-[11px] px-2.5 py-1 bg-[#FAFBF5] border border-[#CFDABC] text-[#556250] rounded-[4px]">
-                          Thiếu nguồn — không nội suy
+                          {t('Thiếu nguồn — không nội suy', 'Missing source — no interpolation')}
                         </span>
                         {canReplace && (
                           <button
@@ -485,7 +556,9 @@ export function ReconciliationPage({
                             onClick={() => openReplaceForm(r)}
                             className="px-3 py-1.5 text-[12px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
                           >
-                            {isReplaceOpen ? 'Đóng' : 'Bổ sung 3 nguồn'}
+                            {isReplaceOpen
+                              ? t('Đóng mẫu thay thế', 'Close form')
+                              : t('Bổ sung đủ 3 nguồn', 'Supply all 3 sources')}
                           </button>
                         )}
                       </div>
@@ -499,14 +572,24 @@ export function ReconciliationPage({
                       className="mt-3 pt-3 border-t border-[#E5C17A] space-y-3"
                     >
                       <div className="text-[11.5px] text-[#8A5004] bg-[#FEF6E4] border border-[#E5C17A] rounded-[4px] px-3 py-2 font-medium">
-                        Bản thay thế được ghi nối tiếp với nhãn <strong>Nhập tay thay thế</strong>{' '}
-                        (không chữ ký thiết bị) và tách riêng trong hồ sơ. Không lấy số công tơ EVN
-                        điền vào ô IoT trống.
+                        {lang === 'en' ? (
+                          <>
+                            Appends a <strong>Manual replacement</strong> record (unsigned) and
+                            separates it in the dossier while keeping the original. Never copy EVN
+                            meter readings into a blank IoT field.
+                          </>
+                        ) : (
+                          <>
+                            Bản thay thế được ghi nối tiếp với nhãn <strong>Nhập tay thay thế</strong>{' '}
+                            (không chữ ký thiết bị) và tách riêng trong hồ sơ; bản gốc giữ nguyên.
+                            Không chép số EVN vào ô IoT trống.
+                          </>
+                        )}
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-[12px]">
                         <div>
                           <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
-                            Tổng phát Inverter (kWh) *
+                            {t('Tổng phát Inverter (kWh) *', 'Inverter Gen (kWh) *')}
                           </label>
                           <input
                             type="number"
@@ -519,7 +602,7 @@ export function ReconciliationPage({
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
-                            Bán lưới EVN (kWh) *
+                            {t('Bán lưới EVN (kWh) *', 'EVN Export (kWh) *')}
                           </label>
                           <input
                             type="number"
@@ -532,7 +615,7 @@ export function ReconciliationPage({
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
-                            IoT giám sát bán lưới (kWh) *
+                            {t('IoT giám sát bán lưới (kWh) *', 'IoT Export Check (kWh) *')}
                           </label>
                           <input
                             type="number"
@@ -540,13 +623,13 @@ export function ReconciliationPage({
                             min="0"
                             value={repIot}
                             onChange={(e) => setRepIot(e.target.value)}
-                            placeholder="Nhập số đo thực từ IoT..."
+                            placeholder={t('Nhập số đo thực từ IoT...', 'Actual IoT reading...')}
                             className="w-full px-2.5 py-1.5 bg-white border border-[#CFDABC] rounded-[4px] font-mono"
                           />
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
-                            Mua lưới EVN (kWh)
+                            {t('Mua lưới EVN (kWh)', 'EVN Import (kWh)')}
                           </label>
                           <input
                             type="number"
@@ -561,23 +644,29 @@ export function ReconciliationPage({
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         <div>
                           <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
-                            Lý do nạp bản thay thế (tối thiểu 5 ký tự) *
+                            {t('Lý do thay thế (tối thiểu 5 ký tự) *', 'Reason (min 5 chars) *')}
                           </label>
                           <input
                             value={repReason}
                             onChange={(e) => setRepReason(e.target.value)}
-                            placeholder="VD: Đọc lại chỉ số gốc từ công tơ EVN & cảm biến IoT sau lỗi truyền."
+                            placeholder={t(
+                              'VD: Đọc lại chỉ số gốc từ công tơ EVN & cảm biến IoT.',
+                              'e.g. Re-read meter registers after RS485 dropout.'
+                            )}
                             className="w-full px-3 py-1.5 text-[12px] bg-white border border-[#CFDABC] rounded-[4px]"
                           />
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-[#1D251A] mb-1">
-                            Bằng chứng đối chiếu (tối thiểu 3 ký tự) *
+                            {t('Bằng chứng đối chiếu (tối thiểu 3 ký tự) *', 'Evidence (min 3 chars) *')}
                           </label>
                           <input
                             value={repEvidence}
                             onChange={(e) => setRepEvidence(e.target.value)}
-                            placeholder="VD: Biên bản đọc chỉ số công tơ EVN & log RS485"
+                            placeholder={t(
+                              'VD: Biên bản công tơ EVN & log RS485',
+                              'e.g. EVN meter log & RS485 dump'
+                            )}
                             className="w-full px-3 py-1.5 text-[12px] bg-white border border-[#CFDABC] rounded-[4px]"
                           />
                         </div>
@@ -593,7 +682,7 @@ export function ReconciliationPage({
                           disabled={busy}
                           className="px-4 py-2 text-[12.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
                         >
-                          Lưu bản ghi THAY THẾ vào chuỗi chống sửa
+                          {t('Lưu bản thay thế vào chuỗi', 'Append replacement record')}
                         </button>
                       </div>
                     </form>
@@ -607,23 +696,32 @@ export function ReconciliationPage({
                     >
                       <div>
                         <label className="block text-[11.5px] font-semibold text-[#1D251A] mb-1">
-                          Lý do giải trình kỹ thuật (tối thiểu 5 ký tự) *
+                          {t(
+                            'Lý do giải trình kỹ thuật (tối thiểu 5 ký tự) *',
+                            'Technical explanation (min 5 chars) *'
+                          )}
                         </label>
                         <input
                           value={reason}
                           onChange={(e) => setReason(e.target.value)}
-                          placeholder="VD: Chuyển nguồn tủ MSB làm lệch 5 phút đầu giờ, lấy số công tơ EVN."
+                          placeholder={t(
+                            'VD: Chuyển nguồn tủ MSB làm lệch 5 phút đầu giờ, lấy số công tơ EVN.',
+                            'e.g. MSB switchover caused 5-min drift; using EVN meter.'
+                          )}
                           className="w-full px-3 py-2 text-[12.5px] bg-white border border-[#CFDABC] rounded-[4px]"
                         />
                       </div>
                       <div>
                         <label className="block text-[11.5px] font-semibold text-[#1D251A] mb-1">
-                          Bằng chứng đính kèm (tối thiểu 3 ký tự) *
+                          {t('Bằng chứng đính kèm (tối thiểu 3 ký tự) *', 'Evidence note (min 3 chars) *')}
                         </label>
                         <input
                           value={evidence}
                           onChange={(e) => setEvidence(e.target.value)}
-                          placeholder="VD: Biên bản vận hành 15/01/2026 + ảnh chụp công tơ EVN"
+                          placeholder={t(
+                            'VD: Biên bản vận hành 15/01/2026 + ảnh công tơ EVN',
+                            'e.g. Ops log 15/01/2026 + EVN meter photo'
+                          )}
                           className="w-full px-3 py-2 text-[12.5px] bg-white border border-[#CFDABC] rounded-[4px]"
                         />
                       </div>
@@ -638,7 +736,7 @@ export function ReconciliationPage({
                           disabled={busy}
                           className="px-4 py-2 text-[12.5px] font-semibold bg-[#2A581B] hover:bg-[#1F4413] text-white rounded-[4px] cursor-pointer"
                         >
-                          Lưu bản ghi điều chỉnh nối tiếp vào kho chống sửa
+                          {t('Lưu bản điều chỉnh vào chuỗi', 'Append adjustment record')}
                         </button>
                       </div>
                     </form>
@@ -650,14 +748,13 @@ export function ReconciliationPage({
         </div>
       </section>
 
-      {/* Bước 4: Biên bản chốt EVN & Nhập CSV (ẩn nhập CSV với vai trò chỉ đọc) */}
       <div className={`grid grid-cols-1 ${canEdit ? 'lg:grid-cols-2' : ''} gap-5`}>
         <section className="bg-white border border-[#CFDABC] rounded-[4px] p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5ECD9] pb-3">
             <div className="flex items-center gap-2">
               <Receipt className="w-4 h-4 text-[#2A581B]" />
               <h3 className="text-[14.5px] font-bold text-[#1D251A]">
-                Bước 4 · Đối chiếu biên bản chốt chỉ số EVN
+                {t('Bước 4 · Biên bản chốt chỉ số EVN', 'Step 4 · EVN Settlement Statement')}
               </h3>
             </div>
             <span
@@ -667,15 +764,16 @@ export function ReconciliationPage({
                   : 'bg-[#FDF0EF] text-[#A8271E] border-[#E4A19C]'
               }`}
             >
-              Lệch bán lưới {formatNum(billOverride.sai_lech_pct, 2)}% (Mục tiêu &lt; 2%)
+              {t('Lệch bán lưới', 'Export variance')} {formatNum(billOverride.sai_lech_pct, 2, lang)}% (&lt; 2%)
             </span>
           </div>
 
-          {/* Danh sách biên bản EVN đã lưu riêng theo từng kỳ (chọn nhanh để xem/sửa mà không ghi đè kỳ khác) */}
           {dashboard.monthly_bills_by_period &&
             Object.keys(dashboard.monthly_bills_by_period).length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-[#556250] font-medium">Biên bản các kỳ đã lưu:</span>
+                <span className="text-[#556250] font-medium">
+                  {t('Biên bản đã lưu:', 'Saved periods:')}
+                </span>
                 {Object.entries(dashboard.monthly_bills_by_period)
                   .sort(([a], [b]) => a.localeCompare(b))
                   .map(([ym, b]) => {
@@ -712,25 +810,31 @@ export function ReconciliationPage({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
             <div className="bg-[#FAFBF5] border border-[#CFDABC] rounded-[4px] p-3">
-              <div className="text-[11px] text-[#556250]">Bán lưới · Hệ thống / EVN</div>
+              <div className="text-[11px] text-[#556250]">
+                {t('Bán lưới · Hệ thống / EVN', 'Export · System / EVN')}
+              </div>
               <div className="text-[16px] font-bold text-[#1D251A] tabular-nums mt-0.5">
-                {formatNum(billOverride.he_thong_ban_luoi_kwh, 1)} /{' '}
-                <span className="text-[#2A581B]">{formatNum(billOverride.evn_ban_luoi_kwh, 1)}</span>{' '}
+                {formatNum(billOverride.he_thong_ban_luoi_kwh, 1, lang)} /{' '}
+                <span className="text-[#2A581B]">{formatNum(billOverride.evn_ban_luoi_kwh, 1, lang)}</span>{' '}
                 <span className="text-[11px] font-normal text-[#556250]">kWh</span>
               </div>
               <div className="text-[11px] text-[#556250] mt-0.5 tabular-nums">
-                Sai lệch: <strong>{formatNum(billOverride.sai_lech_pct, 2)}%</strong>
+                {t('Sai lệch:', 'Variance:')}{' '}
+                <strong>{formatNum(billOverride.sai_lech_pct, 2, lang)}%</strong>
               </div>
             </div>
             <div className="bg-[#FAFBF5] border border-[#CFDABC] rounded-[4px] p-3">
-              <div className="text-[11px] text-[#556250]">Mua lưới · Hệ thống / EVN</div>
+              <div className="text-[11px] text-[#556250]">
+                {t('Mua lưới · Hệ thống / EVN', 'Import · System / EVN')}
+              </div>
               <div className="text-[16px] font-bold text-[#1D251A] tabular-nums mt-0.5">
-                {formatNum(billOverride.he_thong_mua_luoi_kwh, 1)} /{' '}
-                <span className="text-[#2A581B]">{formatNum(billOverride.evn_mua_luoi_kwh, 1)}</span>{' '}
+                {formatNum(billOverride.he_thong_mua_luoi_kwh, 1, lang)} /{' '}
+                <span className="text-[#2A581B]">{formatNum(billOverride.evn_mua_luoi_kwh, 1, lang)}</span>{' '}
                 <span className="text-[11px] font-normal text-[#556250]">kWh</span>
               </div>
               <div className="text-[11px] text-[#556250] mt-0.5 tabular-nums">
-                Sai lệch: <strong>{formatNum(billOverride.sai_lech_mua_luoi_pct, 2)}%</strong>
+                {t('Sai lệch:', 'Variance:')}{' '}
+                <strong>{formatNum(billOverride.sai_lech_mua_luoi_pct, 2, lang)}%</strong>
               </div>
             </div>
           </div>
@@ -740,18 +844,18 @@ export function ReconciliationPage({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-medium text-[#556250] mb-1">
-                    Kỳ chốt (MM/YYYY) *
+                    {t('Kỳ chốt (MM/YYYY) *', 'Period (MM/YYYY) *')}
                   </label>
                   <input
                     value={kyChot}
                     onChange={(e) => setKyChot(e.target.value)}
-                    placeholder="VD: 01/2026 (Dữ liệu ngày mẫu)"
+                    placeholder={t('VD: 01/2026', 'e.g. 01/2026')}
                     className="w-full px-2.5 py-1.5 border border-[#CFDABC] rounded-[4px] bg-white"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-[#556250] mb-1">
-                    Số hiệu biên bản / tệp EVN *
+                    {t('Số hiệu biên bản EVN *', 'EVN statement ref *')}
                   </label>
                   <input
                     value={soBienBanEvn}
@@ -762,7 +866,7 @@ export function ReconciliationPage({
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-[#556250] mb-1">
-                    EVN Bán lưới (kWh)
+                    {t('EVN Bán lưới (kWh)', 'EVN Export (kWh)')}
                   </label>
                   <input
                     type="number"
@@ -775,7 +879,7 @@ export function ReconciliationPage({
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-[#556250] mb-1">
-                    EVN Mua lưới (kWh)
+                    {t('EVN Mua lưới (kWh)', 'EVN Import (kWh)')}
                   </label>
                   <input
                     type="number"
@@ -793,18 +897,22 @@ export function ReconciliationPage({
                 </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11.5px] text-[#556250]">{billOverride.ghi_chu}</span>
+                <span className="text-[11.5px] text-[#556250]">
+                  {translateBillNote(billOverride.ghi_chu, lang)}
+                </span>
                 <button
                   type="submit"
                   disabled={busy}
                   className="px-3.5 py-1.5 bg-[#2A581B] hover:bg-[#1F4413] text-white text-[12px] font-semibold rounded-[4px] cursor-pointer shrink-0"
                 >
-                  Cập nhật đối chiếu
+                  {t('Cập nhật đối chiếu', 'Save reconciliation')}
                 </button>
               </div>
             </form>
           ) : (
-            <p className="text-[12px] text-[#556250]">{billOverride.ghi_chu}</p>
+            <p className="text-[12px] text-[#556250]">
+              {translateBillNote(billOverride.ghi_chu, lang)}
+            </p>
           )}
         </section>
 
@@ -814,7 +922,7 @@ export function ReconciliationPage({
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="w-4 h-4 text-[#2A581B]" />
                 <h3 className="text-[14.5px] font-bold text-[#1D251A]">
-                  Nhập CSV số liệu Công tơ EVN &amp; Inverter
+                  {t('Nhập CSV Công tơ EVN & Inverter', 'Import EVN Meter & Inverter CSV')}
                 </h3>
               </div>
               <select
@@ -822,8 +930,10 @@ export function ReconciliationPage({
                 onChange={(e) => setGranularity(e.target.value as 'gio' | 'thang')}
                 className="text-[11.5px] px-2 py-1 border border-[#CFDABC] rounded-[4px] bg-[#FAFBF5]"
               >
-                <option value="gio">Mức dữ liệu: Theo giờ</option>
-                <option value="thang">Mức dữ liệu: Theo tháng (không nội suy giờ)</option>
+                <option value="gio">{t('Mức dữ liệu: Theo giờ', 'Granularity: Hourly')}</option>
+                <option value="thang">
+                  {t('Mức dữ liệu: Theo tháng (không nội suy giờ)', 'Granularity: Monthly (no interpolation)')}
+                </option>
               </select>
             </div>
 
@@ -836,7 +946,10 @@ export function ReconciliationPage({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11.5px] text-[#556250]">
-                CSV mẫu thuộc kỳ 02/2026 · Cần đủ 3 nguồn, mốc tròn 1 giờ, không trùng lặp.
+                {t(
+                  'Mẫu kỳ 02/2026 (tách riêng với 01/2026) · Cần đủ 3 nguồn, mốc tròn 1 giờ.',
+                  'Sample for 02/2026 (separate from 01/2026) · Requires 3 sources and whole-hour slots.'
+                )}
               </span>
               <button
                 type="button"
@@ -845,13 +958,13 @@ export function ReconciliationPage({
                 className="px-3.5 py-1.5 bg-[#E59A1A] hover:bg-[#C8820E] text-[#1D251A] text-[12px] font-semibold rounded-[4px] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
-                Nạp &amp; chạy đối chiếu
+                {t('Nạp CSV & đối chiếu', 'Import & reconcile')}
               </button>
             </div>
 
             {csvFeedback && (
               <div
-                className={`text-[12px] px-3 py-2 rounded-[4px] border font-medium ${
+                className={`text-[12px] font-medium px-3 py-2 rounded-[4px] border ${
                   csvFeedback.tone === 'ok'
                     ? 'bg-[#EEF4E4] border-[#B8D496] text-[#2A581B]'
                     : 'bg-[#FDF0EF] border-[#E4A19C] text-[#A8271E]'
