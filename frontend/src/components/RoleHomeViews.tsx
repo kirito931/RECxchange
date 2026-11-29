@@ -362,10 +362,10 @@ export function AdminOperationsHome({
                     {passedGates}/{totalGates} {dashboard.export_blocked ? t('Khóa', 'Locked') : t('Đạt', 'Ready')}
                   </span>
                 </td>
-                <td className="py-3 px-3 font-mono font-semibold text-[#945804]">
+                <td className="py-3 px-3 tabular-nums font-semibold text-[#945804]">
                   {dashboard.kpis.gio_bi_gan_co}
                 </td>
-                <td className="py-3 px-3 font-mono">
+                <td className="py-3 px-3 tabular-nums font-semibold">
                   <span className={manualRatioPct >= 10 ? 'text-[#A8271E] font-bold' : 'text-[#2A581B]'}>
                     {formatNum(manualRatioPct, 1, lang)}%
                   </span>
