@@ -6,7 +6,7 @@ import {
   Settings2,
   Upload,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { ROLE_META, formatDateVn, formatHourRange, formatNum, statusMeta } from '../lib/format';
 import type { DashboardPayload, UserRole } from '../types/recx';
@@ -75,25 +75,38 @@ export function ReconciliationPage({
     extractPeriodYm(dashboard.monthly_bill.ky_chot)
   );
   const [billOverride, setBillOverride] = useState(dashboard.monthly_bill);
+  const pendingSavedBillRef = useRef<{
+    ym: string;
+    bill: DashboardPayload['monthly_bill'];
+  } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setThreshold(dashboard.site.nguong_lech_pct);
   }, [dashboard.site.nguong_lech_pct]);
 
-  // Giữ đúng kỳ EVN đang chọn khi dashboard refresh (chỉ fallback về mặc định nếu kỳ đó bị xóa sau Reset)
+  // Giữ đúng kỳ EVN đang chọn (kể cả kỳ mới vừa lưu trước khi dashboard kịp đồng bộ)
   useEffect(() => {
     const byPeriod = dashboard.monthly_bills_by_period;
     const matched = selectedBillYm && byPeriod ? byPeriod[selectedBillYm] : undefined;
-    const nextBill = matched || dashboard.monthly_bill;
-    setBillOverride(nextBill);
-    if (!matched) {
-      setSelectedBillYm(extractPeriodYm(nextBill.ky_chot));
-      setEvnExport(String(nextBill.evn_ban_luoi_kwh));
-      setEvnImport(String(nextBill.evn_mua_luoi_kwh));
-      setKyChot(nextBill.ky_chot);
-      setSoBienBanEvn(nextBill.so_bien_ban_evn || '');
+    if (matched) {
+      if (pendingSavedBillRef.current?.ym === selectedBillYm) {
+        pendingSavedBillRef.current = null;
+      }
+      setBillOverride(matched);
+      return;
     }
+    if (pendingSavedBillRef.current && pendingSavedBillRef.current.ym === selectedBillYm) {
+      setBillOverride(pendingSavedBillRef.current.bill);
+      return;
+    }
+    const nextBill = dashboard.monthly_bill;
+    setBillOverride(nextBill);
+    setSelectedBillYm(extractPeriodYm(nextBill.ky_chot));
+    setEvnExport(String(nextBill.evn_ban_luoi_kwh));
+    setEvnImport(String(nextBill.evn_mua_luoi_kwh));
+    setKyChot(nextBill.ky_chot);
+    setSoBienBanEvn(nextBill.so_bien_ban_evn || '');
   }, [dashboard.monthly_bill, dashboard.monthly_bills_by_period, selectedBillYm]);
 
   const flaggedRecords = dashboard.effective_hourly.filter(
@@ -265,7 +278,11 @@ export function ReconciliationPage({
         kyChot.trim(),
         soBienBanEvn.trim()
       );
-      setSelectedBillYm(extractPeriodYm(updated.ky_chot));
+      const savedYm = extractPeriodYm(updated.ky_chot);
+      if (savedYm) {
+        pendingSavedBillRef.current = { ym: savedYm, bill: updated };
+        setSelectedBillYm(savedYm);
+      }
       setBillOverride(updated);
       onRefresh();
       onNotify(
@@ -673,6 +690,7 @@ export function ReconciliationPage({
                         key={ym}
                         type="button"
                         onClick={() => {
+                          pendingSavedBillRef.current = null;
                           setSelectedBillYm(ym);
                           setBillOverride(b);
                           setKyChot(b.ky_chot);

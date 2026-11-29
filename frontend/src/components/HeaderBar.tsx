@@ -47,9 +47,12 @@ export function HeaderBar({
               {site.ma_he}
             </span>
             {demo_mode.enabled && (
-              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-[3px] bg-[#FEF6E4] text-[#9E6005] border border-[#E59A1A] flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E59A1A] animate-pulse" />
-                DEMO 5s
+              <span
+                title="Chế độ Demo phần cứng đang bật — vào tab Sản lượng theo giờ để phát gói tự động hoặc chạy kịch bản"
+                className="text-[10.5px] font-semibold px-2 py-0.5 rounded-[3px] bg-[#FEF6E4] text-[#9E6005] border border-[#E59A1A] flex items-center gap-1"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E59A1A]" />
+                DEMO MODE
               </span>
             )}
             <span

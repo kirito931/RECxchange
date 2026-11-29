@@ -21,6 +21,14 @@ function parseRoleQuery(): UserRole {
   return r && VALID_ROLES.includes(r as UserRole) ? (r as UserRole) : 'nha_may';
 }
 
+function safeDecodeUriSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export default function App() {
   const [pathname, setPathname] = useState(window.location.pathname);
   const [pendingRole, setPendingRole] = useState<UserRole>(() => parseRoleQuery());
@@ -41,10 +49,10 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // 1. Cổng kiểm toán chỉ đọc (/audit/:token)
+  // 1. Cổng kiểm toán chỉ đọc (/audit/:token) — bọc giải mã an toàn chống URIError khi chuỗi % hỏng
   const auditMatch = pathname.match(/^\/audit\/([^/]+)/);
   if (auditMatch) {
-    return <AuditReadOnlyPage token={decodeURIComponent(auditMatch[1])} />;
+    return <AuditReadOnlyPage token={safeDecodeUriSegment(auditMatch[1])} />;
   }
 
   // 2. Trang Đăng nhập (/login) — chọn vai trò nằm hoàn toàn bên trong đây

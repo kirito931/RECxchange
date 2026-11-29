@@ -55,23 +55,23 @@ export function Sidebar({
   const content = (
     <div className="h-full w-full bg-[#265018] text-white flex flex-col select-none overflow-hidden">
       {/* Đầu sidebar: Nhấn vào Logo quay về Tổng quan */}
-      <div className="px-4 py-4 border-b border-[#376A24]/70 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3.5 lg:px-4 py-4 border-b border-[#376A24]/70 flex items-center justify-between gap-2 shrink-0">
         <button
           type="button"
           onClick={() => handleSelect('overview')}
           title="Quay về trang Tổng quan"
-          className="flex items-center gap-3 text-left hover:opacity-90 transition-opacity cursor-pointer min-w-0"
+          className="flex items-center gap-2.5 lg:gap-3 text-left hover:opacity-90 transition-opacity cursor-pointer min-w-0"
         >
           <img
             src="/greenfarm-logo.jpg"
             alt="Logo GreenFarm"
-            className="w-10 h-10 rounded-full object-cover bg-white border border-[#8BB861] shrink-0"
+            className="w-9 h-9 lg:w-10 lg:h-10 rounded-full object-cover bg-white border border-[#8BB861] shrink-0"
           />
           <div className="leading-tight min-w-0">
             <div className="text-[19px] font-bold tracking-tight text-white truncate">
               REC<span className="text-[#F2A922]">x</span>change
             </div>
-            <div className="text-[9.5px] uppercase tracking-[0.03em] text-[#B8D49E] font-medium truncate">
+            <div className="text-[9.5px] uppercase tracking-[0.02em] text-[#B8D49E] font-medium whitespace-nowrap">
               MRV Điện Sạch · GreenFarm
             </div>
           </div>
@@ -191,7 +191,7 @@ export function Sidebar({
             className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
             onClick={onCloseMobile}
           />
-          <div className="relative z-10 h-full w-64">{content}</div>
+          <div className="relative z-10 h-full w-[272px]">{content}</div>
         </div>
       )}
     </>

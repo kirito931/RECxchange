@@ -118,10 +118,17 @@ export function LoginPage({
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
-                <label className="block text-[12px] font-semibold text-[#152411] mb-1.5">
+                <p
+                  id="login-role-label"
+                  className="block text-[12px] font-semibold text-[#152411] mb-1.5"
+                >
                   Chọn vai trò đăng nhập (khóa quyền theo tài khoản)
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                </p>
+                <div
+                  role="group"
+                  aria-labelledby="login-role-label"
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+                >
                   {ROLE_ORDER.map((r) => {
                     const active = role === r;
                     return (
@@ -182,7 +189,7 @@ export function LoginPage({
                     type={showPass ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Nhập mật khẩu (hoặc dùng bản Demo)"
+                    placeholder="Nhập mật khẩu hoặc chọn Demo"
                     autoComplete="current-password"
                     className="w-full pl-9 pr-9 py-2 text-[13px] font-medium text-[#152411] placeholder:text-[#54654F] bg-white/76 focus:bg-white/95 border border-white/80 focus:border-[#2A581B] rounded-[8px] shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] focus:outline-none transition-colors"
                   />
@@ -241,7 +248,7 @@ export function LoginPage({
               <ShieldCheck className="w-3.5 h-3.5 text-[#2A581B]" />
               Xác thực phiên ký số · Phân quyền 4 nhóm
             </span>
-            <span className="font-mono font-semibold text-[#1E4412]">v3.1</span>
+            <span className="font-mono font-semibold text-[#1E4412]">v3.1.1</span>
           </div>
         </div>
       </div>
