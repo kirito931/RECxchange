@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { ROLE_META } from '../lib/format';
 import type { AuthSession, DashboardPayload, NavTab, UserRole } from '../types/recx';
 
@@ -43,13 +44,29 @@ export function Sidebar({
   onCloseMobile,
   widthPx,
 }: SidebarProps) {
+  const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const flaggedCount = dashboard?.kpis.gio_bi_gan_co ?? 0;
   const rejectedCount = dashboard?.kpis.ban_ghi_bi_tu_choi ?? 0;
   const chainValid = dashboard?.chain_integrity.valid ?? true;
 
+  useEffect(() => {
+    if (!confirmLogoutOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmLogoutOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmLogoutOpen]);
+
   function handleSelect(tab: NavTab) {
     onSelectTab(tab);
     onCloseMobile();
+  }
+
+  function handleConfirmLogout() {
+    setConfirmLogoutOpen(false);
+    onCloseMobile();
+    onLogout();
   }
 
   const content = (
@@ -163,7 +180,7 @@ export function Sidebar({
           </div>
           <button
             type="button"
-            onClick={onLogout}
+            onClick={() => setConfirmLogoutOpen(true)}
             className="w-full py-1.5 px-2.5 text-[11.5px] font-semibold bg-[#29531A] hover:bg-[#356922] text-[#F2A922] hover:text-white border border-[#457832] rounded-[6px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
@@ -192,6 +209,64 @@ export function Sidebar({
             onClick={onCloseMobile}
           />
           <div className="relative z-10 h-full w-[272px]">{content}</div>
+        </div>
+      )}
+
+      {/* Pop-up xác nhận đăng xuất (tránh người dùng bấm nhầm) */}
+      {confirmLogoutOpen && (
+        <div
+          className="no-print fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmLogoutOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="logout-confirm-title"
+            className="bg-white border border-[#CFDABC] rounded-[12px] shadow-2xl max-w-sm w-full overflow-hidden text-[#1D251A]"
+          >
+            <div className="h-1 bg-gradient-to-r from-[#2A581B] via-[#68A82E] to-[#E59A1A]" />
+            <div className="p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-[#FEF6E4] border border-[#E5C17A] flex items-center justify-center shrink-0">
+                  <LogOut className="w-4.5 h-4.5 text-[#C8820E]" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h2
+                    id="logout-confirm-title"
+                    className="text-[15px] font-bold text-[#142211] leading-snug"
+                  >
+                    Xác nhận đăng xuất
+                  </h2>
+                  <p className="text-[12.5px] text-[#556250] leading-relaxed">
+                    Bạn có chắc chắn muốn đăng xuất khỏi tài khoản{' '}
+                    <strong className="text-[#1D251A]">{session.full_name}</strong> (
+                    <span className="font-mono text-[11.5px] text-[#2A581B]">{session.email}</span>)
+                    và quay về trang chủ không?
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmLogoutOpen(false)}
+                  className="px-3.5 py-2 text-[12.5px] font-semibold bg-[#F4F7EE] hover:bg-[#E7EFE0] text-[#2A581B] border border-[#CFDABC] rounded-[6px] cursor-pointer transition-colors"
+                >
+                  Hủy, ở lại
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmLogout}
+                  className="px-4 py-2 text-[12.5px] font-semibold bg-[#C8372D] hover:bg-[#A8271E] text-white rounded-[6px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Đăng xuất
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </>
