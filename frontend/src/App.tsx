@@ -164,7 +164,7 @@ interface MainPlatformAppProps {
 
 const SIDEBAR_MIN_W = 212;
 const SIDEBAR_MAX_W = 340;
-const SIDEBAR_DEFAULT_W = 256;
+const SIDEBAR_DEFAULT_W = 232;
 
 function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
   const { lang, t } = useI18n();
@@ -215,17 +215,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
       };
     });
   }, []);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    try {
-      const saved = Number(window.localStorage.getItem('recx_sidebar_width'));
-      if (Number.isFinite(saved) && saved >= SIDEBAR_MIN_W && saved <= SIDEBAR_MAX_W) {
-        return saved;
-      }
-    } catch {
-      // ignore
-    }
-    return SIDEBAR_DEFAULT_W;
-  });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(SIDEBAR_DEFAULT_W);
   const [isResizing, setIsResizing] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -260,14 +250,6 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
       window.removeEventListener('mouseup', onUp);
     };
   }, [isResizing]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('recx_sidebar_width', String(sidebarWidth));
-    } catch {
-      // ignore
-    }
-  }, [sidebarWidth]);
 
   const notify = useCallback((msg: string, tone: 'ok' | 'err' = 'ok') => {
     setToast({ msg, tone });
@@ -354,7 +336,7 @@ function MainPlatformApp({ session, onLogout }: MainPlatformAppProps) {
         widthPx={sidebarWidth}
       />
 
-      {/* Đường kéo chỉnh độ rộng thanh bên mềm mại (nhấn đúp để về mặc định 256px) */}
+      {/* Đường kéo chỉnh độ rộng thanh bên mềm mại (nhấn đúp để về mặc định 232px) */}
       <div
         role="separator"
         aria-orientation="vertical"

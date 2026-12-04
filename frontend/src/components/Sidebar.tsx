@@ -101,23 +101,23 @@ export function Sidebar({
 
   const content = (
     <div className="h-full w-full bg-[#265018] text-white flex flex-col select-none overflow-hidden">
-      <div className="px-3.5 lg:px-4 py-4 border-b border-[#376A24]/70 flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3.5 py-4 border-b border-[#376A24]/70 flex items-center justify-between gap-2 shrink-0">
         <button
           type="button"
           onClick={() => handleSelect('overview')}
           title={t('Quay về trang Tổng quan', 'Back to Overview')}
-          className="flex items-center gap-2.5 lg:gap-3 text-left hover:opacity-90 transition-opacity cursor-pointer min-w-0"
+          className="flex items-center gap-2.5 text-left hover:opacity-90 transition-opacity cursor-pointer min-w-0"
         >
           <img
             src="/greenfarm-logo.jpg"
             alt="GreenFarm Logo"
-            className="w-9 h-9 lg:w-10 lg:h-10 rounded-full object-cover bg-white border border-[#8BB861] shrink-0"
+            className="w-9 h-9 rounded-full object-cover bg-white border border-[#8BB861] shrink-0"
           />
           <div className="leading-tight min-w-0">
             <div className="text-[19px] font-bold tracking-tight text-white truncate">
               REC<span className="text-[#F2A922]">x</span>change
             </div>
-            <div className="text-[9.5px] uppercase tracking-[0.02em] text-[#B8D49E] font-medium whitespace-nowrap">
+            <div className="text-[9.5px] uppercase tracking-[0.015em] text-[#B8D49E] font-medium truncate">
               {t('MRV Điện Sạch · GreenFarm', 'Clean Power MRV · GreenFarm')}
             </div>
           </div>
@@ -179,7 +179,7 @@ export function Sidebar({
       </nav>
 
       <div className="shrink-0 mx-2.5 mb-2.5 rounded-[9px] overflow-hidden border border-[#376A24]/80 bg-[#204514]">
-        <div className="px-3.5 py-3 space-y-1.5">
+        <div className="px-3 py-3 space-y-1.5">
           <div className="flex items-center justify-between gap-1 text-[10.5px] uppercase tracking-[0.06em] text-[#B8D49E] font-semibold">
             <span className="inline-flex items-center gap-1 truncate">
               <Lock className="w-3 h-3 text-[#F2A922] shrink-0" />
@@ -200,7 +200,7 @@ export function Sidebar({
           </p>
         </div>
 
-        <div className="px-3.5 py-2.5 border-t border-[#315E20] bg-[#1B3A10] text-[11px] space-y-2">
+        <div className="px-3 py-2.5 border-t border-[#315E20] bg-[#1B3A10] text-[11px] space-y-2">
           <div className="flex items-center justify-between gap-2 text-[#C5DBB0]">
             <span className="flex items-center gap-1.5 truncate">
               <Radio className="w-3.5 h-3.5 text-[#88C74A] shrink-0" />

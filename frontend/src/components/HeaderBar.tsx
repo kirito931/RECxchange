@@ -43,8 +43,8 @@ export function HeaderBar({
   const openIssues = dashboard.open_issues_count ?? 0;
 
   return (
-    <header className="no-print sticky top-0 z-20 bg-white/86 backdrop-blur-md border-b border-[#CFDABC]/75 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-start gap-2.5 min-w-0">
+    <header className="no-print sticky top-0 z-20 bg-white/86 backdrop-blur-md border-b border-[#CFDABC]/75 px-4 sm:px-6 py-3 flex flex-wrap min-[1180px]:flex-nowrap items-center justify-between gap-3">
+      <div className="flex items-start gap-2.5 min-w-0 flex-1">
         <button
           type="button"
           onClick={onOpenMobileMenu}
